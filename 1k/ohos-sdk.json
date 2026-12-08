@@ -1,0 +1,29 @@
+{
+  "_comment": "HarmonyOS (OHOS) SDK registry, single version: 26.0.0.865 (api 26, native 26.0.0.105). Each entry is the version-bound Command Line Tools bundle for one build host: clang + sysroot + ohos.toolchain.cmake + cmake + ninja all come from that one package. URLs are long-lived signed links (~10 years); to change version or mirror, edit the 4 packages entries only.",
+  "packages": {
+    "windows-x64": {
+      "file": "commandline-tools-windows-x64-26.0.0.865.zip",
+      "size": 2722330971,
+      "sha256": "fedd06dccfd6134e93ca7727b6d202fcf47c3bc9c3a26a61ae7f2ccb97cf159a",
+      "url": "https://contentcenter-vali-drcn.dbankcdn.cn/pvt_2/DeveloperAlliance_package_901_9/19/v3/a4SFF8xiRWmkfsuj5q2Wmw/commandline-tools-windows-x64-26.0.0.865.zip?HW-CC-KV=V1&HW-CC-Date=20261208T081036Z&HW-CC-Expire=315360000&HW-CC-Sign=DCE036C1A53CAE3DE492987CDBD88C2BF9A339C6022CF0BBA5B7B49C4942792C"
+    },
+    "linux-x64": {
+      "file": "commandline-tools-linux-x64-26.0.0.865.zip",
+      "size": 2348134673,
+      "sha256": "e5fda7d37eef11263588203d724d1b72380273d3c07535bb7d361a1d0e95cf34",
+      "url": "https://contentcenter-vali-drcn.dbankcdn.cn/pvt_2/DeveloperAlliance_package_901_9/89/v3/sAdl3pZRRbSxQN9YUI3cyA/commandline-tools-linux-x64-26.0.0.865.zip?HW-CC-KV=V1&HW-CC-Date=20261208T080508Z&HW-CC-Expire=315360000&HW-CC-Sign=DB19174D739398F4ABF5F27893EF94C7F4405E5ED84040F1573D026EEBED370D"
+    },
+    "linux-arm64": {
+      "file": "commandline-tools-linux-arm64-26.0.0.865.zip",
+      "size": 1875005257,
+      "sha256": "1a37d1f867ca47da49df947850d2f0fdaf696bc5b0c277e35249577159a47aed",
+      "url": "https://contentcenter-vali-drcn.dbankcdn.cn/pvt_2/DeveloperAlliance_package_901_9/df/v3/Zrp5FBdYTOOoOqv1bXhcow/commandline-tools-linux-arm64-26.0.0.865.zip?HW-CC-KV=V1&HW-CC-Date=20261208T080921Z&HW-CC-Expire=315360000&HW-CC-Sign=823B3DE20ECBBE71C6265CC8815080410D1147062427F9E7DCFDB9C016F8FB79"
+    },
+    "macos-arm64": {
+      "file": "commandline-tools-mac-arm64-26.0.0.865.zip",
+      "size": 2139968834,
+      "sha256": "6fd8293cccd2c9b430e019fc7388d4bdd1569c2afae303acc3f0972f640e3383",
+      "url": "https://contentcenter-vali-drcn.dbankcdn.cn/pvt_2/DeveloperAlliance_package_901_9/ba/v3/6rq6KVAQRHSsHpTOfVKCtQ/commandline-tools-mac-arm64-26.0.0.865.zip?HW-CC-KV=V1&HW-CC-Date=20261208T080954Z&HW-CC-Expire=315360000&HW-CC-Sign=823097D2B567BBBD5916482D8BD8FA3AF32248B4CED225FA9DE7E4B7B322FA2D"
+    }
+  }
+}

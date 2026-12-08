@@ -1,7 +1,7 @@
 # 1kiss 鸿蒙（OHOS）平台支持方案
 
-- **状态**：草案，已对真实安装包（`26.0.0.865`）逐项核验
-- **基线**：`dev` 分支 `b12e9ca`（2026-12-01 的 1k 脚本同步）
+- **状态**：Phase 0 已实现（`1k/1kiss.ps1` + `build.ps1` + `1k/ohos-sdk.json`），已对真实安装包（`26.0.0.865`）逐项核验
+- **基线**：`dev` 分支 `b12e9ca`（2026-12-01 的 1k 脚本同步）；Phase 0 实施在 `feature/ohos`
 - **范围**：用 1kiss 交叉编译 OHOS 原生库（`.a` + 头文件），产出 `install_ohos_<arch>/<lib>`
 - **不含**：HAP / HSP / HAR 打包、ArkTS、签名、设备安装、Lycium、应用工程
 
@@ -44,7 +44,8 @@ SDK 用完整的 HarmonyOS SDK（含 `ohos.toolchain.cmake` / clang / sysroot / 
 | 平台标识 | `ohos`，别名 `harmony` / `harmonyos` 归一化到 `ohos` | 与 `CMAKE_SYSTEM_NAME=OHOS` 一致；`1k/platforms.cmake` 已按 OHOS 判断 |
 | 默认架构 | `arm64`（OHOS ABI `arm64-v8a`），无需显式 `-arch` | 与 android 的默认习惯一致 |
 | SDK 形态 | 版本绑定的完整 SDK 束，整体校验，缺件即失败 | 避免混用不同来源的 clang/cmake/sysroot |
-| SDK 获取 | **下载地址写进 `1k/ohos-sdk.json`**，开箱即用；`-ohosSdk` / `-ohosSdkUrl` / 环境变量仅作覆盖 | 每版 4 条 URL 手写登记即可；链接有效期约 10 年，维护成本可接受 |
+| SDK 获取 | **下载地址写进 `1k/ohos-sdk.json`**，开箱即用；**不新增命令行参数**，覆盖靠 `OHOS_SDK_ROOT` 等环境变量 | 与 android 一致（`ANDROID_HOME` + 本地缓存），日常一条命令不带地址 |
+| SDK 版本 | **单版本**，与 cmake/ndk/ninja 一致；缓存无版本目录层，换版本 = 替换登记表里的 4 条条目 | 其它平台都是单版本；一期只验一个 SDK |
 | CMake | 强制 Ninja；优先使用 SDK 自带的 cmake 与 ninja | 系统 cmake 会报 `unable to find library -lOSdependent` 一类工具链识别错误 |
 | `OHOS_STL` | `c++_static` | 一期 6 个库全是 C，静态档案不会嵌入 libc++，不会给宿主应用引入 `libc++_shared.so` |
 | 构建主机 | 以 `ubuntu-latest` 为准；Windows 仅作 zlib 类快速验证 | CI 天然按平台分 runner，OHOS 走 Linux 无需新增主机管理逻辑 |
@@ -112,29 +113,31 @@ android 的 `$env:ANDROID_NDK_BIN` 就是这个机制，OHOS 沿用同一套。
 
 #### 解析顺序
 
-**地址写在仓库里**（`1k/ohos-sdk.json`），日常使用不需要传任何参数。显式参数只用于覆盖。
+**地址写在仓库里**（`1k/ohos-sdk.json`），日常使用不需要传任何参数，也**不新增命令行参数**（与 android 用 `ANDROID_HOME` 的做法一致）。
 
-1. `-ohosSdk <path>` —— 直接指定已解压的目录（调试/离线用）
-2. `-ohosSdkUrl <url>` —— 覆盖登记表里的下载地址（临时镜像、换源试用）
-3. `$env:OHOS_SDK_ROOT` / `HARMONYOS_SDK_ROOT` / `DEVECO_SDK_HOME` —— 复用本机已装的 DevEco
-4. `~/.1kiss/ohos-sdk/<version>/` —— 已解压的缓存
-5. **登记表里该平台的 URL** → 下载 → sha256 校验 → 解压到 4
-6. 都不成立才报错，并给出修复指引
+1. `$env:OHOS_SDK_ROOT` / `HARMONYOS_SDK_ROOT` / `DEVECO_SDK_HOME` —— 复用本机已装的 DevEco / Command Line Tools
+2. `~/.1kiss/ohos-sdk/` —— 已解压的缓存
+3. **登记表里该平台的 URL** → 下载 → sha256 校验 → 解压到 2
+4. 都不成立才报错，并给出修复指引
 
-> 显式 > 环境 > 缓存 > 登记表下载。前两项是「逃生口」，正常路径就是第 5 步——`.\build.ps1 -p ohos -libs zlib` 一条命令，不用带任何地址。
+> 环境 > 缓存 > 登记表下载。环境变量是逃生口，正常路径就是第 3 步——`.\build.ps1 -p ohos -libs zlib` 一条命令，不用带任何地址。
 
 > 选平台的依据是「宿主 OS + 架构」：`windows-x64` / `linux-x64` / `linux-arm64` / `macos-arm64`。
 
-#### 四种可接受的目录形态（都要归一化）
+> 单版本：缓存目录不带版本层，与 `~/.1kiss/cmake/`、`~/.1kiss/ninja/` 同构；换版本就是替换登记表的 4 条条目（见 §5.3）。
+
+#### 四种可接受的目录形态
 
 | 用户给的是 | 归一化到 |
 |---|---|
-| Command Line Tools 根 | `<root>/sdk/default/openharmony/native` |
+| Command Line Tools 根 / **本机缓存** | `<root>/sdk/default/openharmony/native` |
 | DevEco Studio 的 `sdk` 目录 | `<root>/default/openharmony/native` |
 | `ohos-sdk` 根（含 `linux/`、`windows/`） | `<root>/<host>/native` |
 | `native` 目录本身 | 原样 |
 
-归一化策略：从入参向上/向下做有限探测，找到含有 `build/cmake/ohos.toolchain.cmake` 的那一层即停。
+归一化策略：按**固定候选列表**逐个探测 `build/cmake/ohos.toolchain.cmake`，命中即返回。
+不扫描目录，也不做向上/向下搜索——缓存解压后会自动拍平成 Command Line Tools 根的形态（见 §5.7），
+因此缓存与环境变量走的是同一套候选。
 
 #### 必检组件
 
@@ -308,11 +311,12 @@ install_ohos_arm64/
 
 | 位置 | 改动 |
 |---|---|
-| L2-8 参数块 | 新增 `$ohosSdk = ''`、`$ohosSdkUrl = ''` |
+| 参数块 | **不新增参数**；SDK 路径/地址全部走环境变量与登记表 |
+| L10-15 | `harmony` / `harmonyos` 归一化为 `ohos`（`install_path` 在此之前推导，必须就地归一化） |
 | L77 之前 | 未传 `-arch` 且 `-p ohos` 时，`$target_cpu = 'arm64'` |
-| L100-106 | `if ($ohosSdk) { $forward_args['ohosSdk'] = $ohosSdk }`；`if ($ohosSdkUrl) { $forward_args['ohosSdkUrl'] = $ohosSdkUrl }` |
+| L112 之后 | ohos 跳过 `setup_nasm`（nasm 只服务 x86 asm） |
 | L161-171 | `$embed_family` 判定加入 `$Global:is_ohos` |
-| L53-63 | OHOS 的默认库列表收窄（避免默认就跑 openssl） |
+| L53-63 | OHOS 的默认库列表收窄为 zlib/opus/cares/jpeg-turbo（避免默认就跑 openssl；luajit/angle 本来也不支持） |
 
 **为什么 L77 之前必须补默认架构**：`L84-88` 是
 
@@ -325,8 +329,7 @@ if ($target_cpu -ne '*') { $install_path = "${install_path}_$target_cpu" }
 
 ### 5.2 `1k/1kiss.ps1`
 
-**(a) 选项表**（L244-265）：新增 `ohosSdk = $null`。
-> 该脚本用自定义参数解析器（L268-299），未登记的键会打印 `Warning: ignore unrecognized option` 后被丢弃。
+**(a) 选项表**（L244-265）：**不新增**。`-p` / `-a` 足以驱动 ohos，SDK 位置走环境变量。
 
 **(b) 平台别名**（L332）：在归一化表里加 `harmony = 'ohos'; harmonyos = 'ohos'`。
 
@@ -355,12 +358,16 @@ $Global:is_ohos = $TARGET_OS -eq 'ohos'
 
 职责：
 
+0. **先校验 `$TARGET_CPU`** 是否在 ABI 映射表内——不支持的 ABI 立刻失败，绝不为它下载 2.5 GiB
 1. 按 §4.2 解析并归一化 SDK 根
-2. 校验 §4.2 的必检组件，缺件即 `throw`，消息里带期望路径与实际候选
+2. 校验 §4.2 的必检组件，缺件即 `throw`，**一次列出全部缺失路径**
 3. 把 `llvm/bin`、`build-tools/cmake/bin`（含 cmake 与 ninja）**前置**到 `$env:PATH`
 4. 导出 `$env:OHOS_SDK_NATIVE` 与 `$Global:OHOS_SDK_NATIVE`
 5. 把解析结果写进 `1k/.env`（复用 android 的 `$Script:1k_env` 机制，键名 `ohos_sdk_root`）
 6. 返回 cmake / ninja 的具体路径与版本
+
+配套只需要两个私有函数：`find_ohos_native()`（归一化）与 `fetch_ohos_sdk()`（下载 + size/sha256 + 解压）。
+版本号探测、HTTP 状态码、路径拼接全部内联——`Join-Path` 本身会把 `'a/b/c'` 规范成 `\`，不需要 `ohos_path` 这类工具函数。
 
 **(i) setup 顺序**（L1856-1917）：
 
@@ -368,7 +375,7 @@ $Global:is_ohos = $TARGET_OS -eq 'ohos'
 validHostAndToolchain
 
 if ($Global:is_ohos) {
-    $ohos = setup_ohos_sdk            # 必须先于 setup_cmake
+    $ohos_sdk = setup_ohos_sdk        # 必须先于 setup_cmake
 }
 
 setup_unzip
@@ -382,7 +389,7 @@ if (-not $Global:is_ohos) {
 
 ```powershell
 elseif ($Global:is_ohos) {
-    $ninja_prog = $ohos.ninja
+    $ninja_prog = $ohos_sdk.ninja
 }
 ```
 
@@ -391,12 +398,13 @@ elseif ($Global:is_ohos) {
 ```powershell
 function preprocess_ohos() {
     $outputOptions = @()
-    $t_archs = @{ arm64 = 'arm64-v8a'; armv7 = 'armeabi-v7a'; x64 = 'x86_64' }
-    $ohos_arch = $t_archs[$options.a]
+
+    # ABI 名只在这里出现一次，与 preprocess_andorid 同构
+    $ohos_arch = $Script:ohos_abi_archs[$options.a]
     if (!$ohos_arch) { throw "1kiss: unsupported OHOS arch: $($options.a)" }
 
     $native = $Global:OHOS_SDK_NATIVE
-    $outputOptions += "-DCMAKE_TOOLCHAIN_FILE=$native/build/cmake/ohos.toolchain.cmake"
+    $outputOptions += "-DCMAKE_TOOLCHAIN_FILE=$(Join-Path $native 'build/cmake/ohos.toolchain.cmake')"
     $outputOptions += "-DOHOS_ARCH=$ohos_arch"
     $outputOptions += '-DOHOS_PLATFORM=OHOS'
     $outputOptions += '-DOHOS_STL=c++_static'
@@ -406,66 +414,47 @@ function preprocess_ohos() {
 
 **(k) `CMAKE_MAKE_PROGRAM`**（L2096-2098）：把 `-and $Global:is_android` 扩展为 `-and ($Global:is_android -or $Global:is_ohos)`，显式钉住 ninja。
 
-### 5.3 SDK 版本登记表
+### 5.3 SDK 登记表
 
-新增 `1k/ohos-sdk.json`。**下载地址直接写在这里**，日常构建不需要带任何参数：
+新增 `1k/ohos-sdk.json`，**单版本、扁平结构**：没有 `versions` 层，换版本就是替换这 4 条条目。
 
 ```json
 {
-  "versions": {
-    "26.0.0.865": {
-      "apiVersion": "26",
-      "platformVersion": "26.0.0",
-      "nativeVersion": "26.0.0.105",
-      "clangVersion": "15.0.4",
-      "cmakeVersion": "3.28.2",
-      "ninjaVersion": "1.13.2",
-      "packages": {
-        "windows-x64": {
-          "file": "commandline-tools-windows-x64-26.0.0.865.zip",
-          "size": 2722330971,
-          "sha256": "fedd06dccfd6134e93ca7727b6d202fcf47c3bc9c3a26a61ae7f2ccb97cf159a",
-          "url": "https://contentcenter-vali-drcn.dbankcdn.cn/pvt_2/DeveloperAlliance_package_901_9/19/v3/a4SFF8xiRWmkfsuj5q2Wmw/commandline-tools-windows-x64-26.0.0.865.zip?HW-CC-KV=V1&HW-CC-Date=20261208T081036Z&HW-CC-Expire=315360000&HW-CC-Sign=DCE036C1A53CAE3DE492987CDBD88C2BF9A339C6022CF0BBA5B7B49C4942792C"
-        },
-        "linux-x64": {
-          "file": "commandline-tools-linux-x64-26.0.0.865.zip",
-          "size": 2348134673,
-          "sha256": "e5fda7d37eef11263588203d724d1b72380273d3c07535bb7d361a1d0e95cf34",
-          "url": "https://contentcenter-vali-drcn.dbankcdn.cn/pvt_2/DeveloperAlliance_package_901_9/89/v3/sAdl3pZRRbSxQN9YUI3cyA/commandline-tools-linux-x64-26.0.0.865.zip?HW-CC-KV=V1&HW-CC-Date=20261208T080508Z&HW-CC-Expire=315360000&HW-CC-Sign=DB19174D739398F4ABF5F27893EF94C7F4405E5ED84040F1573D026EEBED370D"
-        },
-        "linux-arm64": {
-          "file": "commandline-tools-linux-arm64-26.0.0.865.zip",
-          "size": 1875005257,
-          "sha256": "1a37d1f867ca47da49df947850d2f0fdaf696bc5b0c277e35249577159a47aed",
-          "url": "https://contentcenter-vali-drcn.dbankcdn.cn/pvt_2/DeveloperAlliance_package_901_9/df/v3/Zrp5FBdYTOOoOqv1bXhcow/commandline-tools-linux-arm64-26.0.0.865.zip?HW-CC-KV=V1&HW-CC-Date=20261208T080921Z&HW-CC-Expire=315360000&HW-CC-Sign=823B3DE20ECBBE71C6265CC8815080410D1147062427F9E7DCFDB9C016F8FB79"
-        },
-        "macos-arm64": {
-          "file": "commandline-tools-mac-arm64-26.0.0.865.zip",
-          "size": 2139968834,
-          "sha256": "6fd8293cccd2c9b430e019fc7388d4bdd1569c2afae303acc3f0972f640e3383",
-          "url": "https://contentcenter-vali-drcn.dbankcdn.cn/pvt_2/DeveloperAlliance_package_901_9/ba/v3/6rq6KVAQRHSsHpTOfVKCtQ/commandline-tools-mac-arm64-26.0.0.865.zip?HW-CC-KV=V1&HW-CC-Date=20261208T080954Z&HW-CC-Expire=315360000&HW-CC-Sign=823097D2B567BBBD5916482D8BD8FA3AF32248B4CED225FA9DE7E4B7B322FA2D"
-        }
-      }
-    }
+  "_comment": "HarmonyOS (OHOS) SDK registry, single version: 26.0.0.865 (api 26, native 26.0.0.105) ...",
+  "packages": {
+    "windows-x64": {
+      "file": "commandline-tools-windows-x64-26.0.0.865.zip",
+      "size": 2722330971,
+      "sha256": "fedd06dccfd6134e93ca7727b6d202fcf47c3bc9c3a26a61ae7f2ccb97cf159a",
+      "url": "https://contentcenter-vali-drcn.dbankcdn.cn/…/commandline-tools-windows-x64-26.0.0.865.zip?HW-CC-…"
+    },
+    "linux-x64":   { "file": "commandline-tools-linux-x64-26.0.0.865.zip",   "size": 2348134673, "sha256": "e5fda7d3…e95cf34", "url": "…" },
+    "linux-arm64": { "file": "commandline-tools-linux-arm64-26.0.0.865.zip", "size": 1875005257, "sha256": "1a37d1f8…9a47aed", "url": "…" },
+    "macos-arm64": { "file": "commandline-tools-mac-arm64-26.0.0.865.zip",   "size": 2139968834, "sha256": "6fd8293c…640e3383", "url": "…" }
   }
 }
 ```
 
+> 完整 URL 见仓库里的实际文件（4 条签名链接，约 10 年有效）。
+> SDK 自身的 api / platform / native 版本**不重复登记**：运行时从 `<native>/oh-uni-package.json` 读取并打进日志。
+
 要点：
 
-- **地址入库，开箱即用**：`.\build.ps1 -p ohos -libs zlib` 不需要带 `-ohosSdkUrl`。
-- 链接带 `HW-CC-Expire=315360000`（约 **10 年**），签名参数每次生成不同但不会让已发出的链接失效；真要换版本时，改这 4 条 URL + `size` + `sha256` 即可，不动代码。
-- **URL 失效时必须给出可操作的报错**，不能只报 HTTP 状态码。建议格式：
+- **地址入库，开箱即用**：`.\build.ps1 -p ohos -libs zlib` 不带任何参数。
+- 链接带 `HW-CC-Expire=315360000`（约 **10 年**），签名参数每次生成不同但不会让已发出的链接失效。
+- **URL 失效时必须给出可操作的报错**，不能只报 HTTP 状态码。实际格式：
 
   ```
   1kiss: OHOS SDK 下载失败 (HTTP 403)
-    版本: 26.0.0.865 / 平台: windows-x64
+    平台: windows-x64
     地址: <url>
-    处理: 更新 1k/ohos-sdk.json 里该条目的 url，或临时传 -ohosSdkUrl <新地址>
+    处理: 更新 1k/ohos-sdk.json 里该条目的 url，或设置 OHOS_SDK_ROOT 指向已解压的 SDK
   ```
+
+  HTTP 状态码从下载请求本身取（`curl … -w '%{http_code}'`），不额外发探活请求。
 - `sha256` 必须校验，**失败即失败**，不降级为告警——它能挡住"URL 被复用到错版本"这种最难查的问题。
-- 四个平台是独立条目，换版本要一起改；缺哪个平台，就在该平台上报"未登记"，而不是回退到别的包。
-- 大小字段 `size` 用于下载后的快速自检（与 `Content-Range` 的总长比对），比只算 hash 更快发现问题。
+- 四个平台是独立条目；缺哪个平台，就在该平台上报"未登记"，而不是回退到别的包。
+- `size` 用于下载后的快速自检（比算 hash 更快发现截断），不符时提示删除该文件重试。
 
 ### 5.4 各库
 
@@ -554,7 +543,7 @@ cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/i
         uses: actions/cache@v4
         with:
           path: ~/.1kiss/ohos-sdk
-          key: ohos-sdk-${{ vars.OHOS_SDK_VER || '26.0.0.865' }}
+          key: ohos-sdk-26.0.0.865
 
       - name: Build
         shell: pwsh
@@ -579,7 +568,13 @@ cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/i
 | C. 拆包放 GitHub Release | **Release 单文件上限 2 GiB**，四个包里三个超出，必须 7z 分卷；能用但麻烦 |
 | D. 自托管 runner 预装 SDK | 一次性装好常驻，完全不依赖下载 |
 
-`actions/cache` 的两个约束要知道：默认 **10 GB/仓库**、**7 天未被访问即清除**。解压后每个平台约 2.7 GiB，两三个平台就会接近上限。
+`actions/cache` 的两个约束要知道：默认 **10 GB/仓库**、**7 天未被访问即清除**。
+
+> ⚠️ **实测数据修正**：解压后一个平台是 **7.5 GiB**（不是早期估的 2.7 GiB，那只是 `native` 部分），
+> 缓存 `~/.1kiss/ohos-sdk` 会吃掉上限的 75%，两个平台就超。Phase 4 落地时再定策略，两个候选方向：
+> ① 只缓存 `ohos-sdk/sdk/default/openharmony/native`（约 2.7 GiB）；
+> ② 解压后裁掉 `hvigor`/`codelinter`/`emulator`/`arktsdoc`/`ohpm` 等非 native 目录（是解压后删除，
+> 与上面警告的「选择性解压」不是一回事，不会踩 libunwind 坑）。
 
 ### 5.7 SDK 包的下载与解压（实测结论，不能照抄现有实现）
 
@@ -588,31 +583,39 @@ cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/i
 | 现有实现 | 问题 | 建议 |
 |---|---|---|
 | `download_file()`（`1kiss.ps1` L757、`fetch.ps1` L26）用 `Invoke-WebRequest -OutFile` | 2.5GB 下在 Windows PowerShell 5.1 会把内容缓冲进内存；且**不支持断点续传**，中断即从头再来 | 改用 `curl.exe -L -C - -o <file>`（Win10 1803+ / macOS / Linux 均自带），并保留 `Invoke-WebRequest` 作为兜底 |
-| `download_and_expand()`（`1kiss.ps1` L763）对 `.zip` 用 `Expand-Archive` | 十万级条目、2.5GB，`Expand-Archive` 会非常慢，且长路径容易出问题 | 用 `tar -xf <zip> -C <dest>`（Windows 自带的 bsdtar 支持 zip，速度快一个量级），失败再回退 `7z x`，最后才用 `Expand-Archive` |
+| `download_and_expand()`（`1kiss.ps1` L763）对 `.zip` 用 `Expand-Archive` | 十万级条目、2.5GB，`Expand-Archive` 会非常慢，且长路径容易出问题 | 用 `tar -xf <zip> -C <dest>`（Windows/macOS 自带 bsdtar 支持 zip，快一个量级）；**Linux 的 GNU tar 不认 zip**，回退 `unzip`，再 `7z x`，最后才 `Expand-Archive` |
 
-另外三点：
+另外几点：
 
-- **探活不能用 HEAD**。实测该 CDN 对 HEAD 返回 403，只有 `GET` + `Range` 才返回 206。用 HEAD 判断“链接是否有效”会误判为失效。正确做法：`curl -r 0-0`，从 `Content-Range` 读总大小。
-- 解压后顶层目录是 `command-line-tools/`，`fetch_pkg` 的 `-exrep "command-line-tools=<ver>"` 正好能把这一层改名成版本号目录，无需自写逻辑。但 **mac 包还带一个 `__MACOSX/` 顶层目录**，改名逻辑要能容忍"根目录不止一个"。
+- **探活不能用 HEAD**。实测该 CDN 对 HEAD 返回 403，只有 `GET` + `Range` 才返回 206。实现里不再单独探活：HTTP 状态码直接从下载请求本身取（`curl … -w '%{http_code}'`）。
+- 解压后顶层目录是 `command-line-tools/`，解压完把它的**内容上移一层**（`Move-Item`，同卷是秒级重命名），缓存布局才是 `ohos-sdk/sdk/default/openharmony/native`；空壳与 **mac 包多出来的 `__MACOSX/`** 一并删除。解压前先删掉旧的 `ohos-sdk/`，避免与上次不完整解压的内容合并。
 - **不要做"部分解压"优化**。实测：只抽 `llvm/lib/clang/**` 会因缺 `llvm/lib/aarch64-linux-ohos/libunwind.a` 而在 `try_compile` 阶段报 `unable to find library -lunwind`。要么整包解压，要么严格包含 `llvm/lib/<triple>-linux-ohos/`。
-- 解压后建议做一次 `clang --version` / `cmake --version` / `ninja --version` 的快速探活（三个都是秒级），把版本写进日志，便于排查"用了哪个 SDK"。
+- 解压后做一次 `clang --version` / `cmake --version` / `ninja --version` 的快速探活（三个都是秒级），把版本写进日志，便于排查"用了哪个 SDK"。
 
 ---
 
 ## 6. 分阶段实施与验收
 
-### Phase 0：解析器与诊断（不构建任何库）
+### Phase 0：解析器与诊断（不构建任何库）—— ✅ 已完成
 
-- 实现 `setup_ohos_sdk()` 与归一化/校验逻辑
-- 打通 `-p ohos` 的标志位、白名单、默认架构
+- 实现 `setup_ohos_sdk()` / `find_ohos_native()` / `fetch_ohos_sdk()` 与校验逻辑
+- 打通 `-p ohos` 的标志位、白名单、默认架构、平台别名
 - 只验证负例与 `-setupOnly` 路径
 
 **通过标准**：所有负例都有确定性、可操作的报错（见 §7.1）。
 
+**落地情况**：`1k/1kiss.ps1` +376 行、`build.ps1` +41 行、新增 `1k/ohos-sdk.json`（29 行）。
+用真实 Windows 包（26.0.0.865）跑通「校验 → 解压 → 归一化 → 组件校验」，日志输出
+clang 15.0.4 / cmake 3.28.2 / ninja 1.13.2；四条登记 URL 用 `Range: 0-0` 实测均 206 且总长与 `size` 一致。
+
+> ⚠️ 实测解压后 **7.5 GiB**（`sdk` 6.66 + hvigor/codelinter/emulator/tool/ohpm/arktsdoc 约 0.8），
+> 而 `native` 只有约 2.7 GiB —— 方案早期估的 2.7 GiB 只是 native 部分。这直接影响 Phase 4 的
+> `actions/cache`（10 GB/仓库），届时再定策略。
+
 ### Phase 1：zlib 打通端到端
 
 ```powershell
-.\build.ps1 -p ohos -libs zlib -ohosSdk <root>
+.\build.ps1 -p ohos -libs zlib
 ```
 
 **通过标准**：
@@ -654,15 +657,16 @@ cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/i
 
 | 场景 | 期望 |
 |---|---|
-| 无缓存、无环境变量、无显式参数 | **不是失败**：走登记表 URL 自动下载（默认路径） |
-| 登记表里该平台条目缺失（例如只有 windows） | 报"该平台未登记"，并指出要补 `1k/ohos-sdk.json` 的哪个 key |
-| 登记的 URL 返回 403/404 | 报出「版本 + 平台 + 地址 + 怎么改」，而不是裸 HTTP 码 |
+| 无缓存、无环境变量 | **不是失败**：走登记表 URL 自动下载（默认路径） |
+| 登记表里该平台条目缺失（例如只有 windows） | 报"该平台未登记"，并指出要在 `packages` 下补哪个 key |
+| 登记的 URL 返回 403/404 | 报出「平台 + 地址 + 怎么改」，并带上 HTTP 码 |
 | 下载完成但 sha256 不符 | 立即失败，并打印「期望 vs 实际」，不要继续解压 |
-| 给了不存在的 `-ohosSdk` 路径 | 列出该路径与探测过的候选位置 |
-| 给了只有 `native` 子目录的路径 | 归一化成功（不是失败） |
-| 给了 `sdk` 根而不是 native | 归一化成功 |
-| SDK 缺 `ohos.toolchain.cmake` / clang / `llvm/lib/<triple>/libunwind.a` | 分别报出缺失的具体路径 |
-| `-p ohos -a x86` | 报不支持该 ABI |
+| 下载完成但大小与 `size` 不符 | 立即失败，提示删除该文件后重试 |
+| `OHOS_SDK_ROOT` 指向不存在的目录 / 非 SDK 目录 | 打印 `ignored` 后回落缓存，不中断 |
+| 指向只有 `native` 子目录的路径 | 归一化成功（不是失败） |
+| 指向 `sdk` 根而不是 native | 归一化成功 |
+| SDK 缺 `ohos.toolchain.cmake` / clang / `llvm/lib/<triple>/libunwind.a` | 一次列出全部缺失的具体路径 |
+| `-p ohos -a x86` | 报不支持该 ABI，且不触发下载 |
 | `-libs luajit` + `-p ohos` | 跳过并说明原因（`targets` 未含 ohos） |
 
 ### 7.2 正例
@@ -671,7 +675,7 @@ cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/i
 |---|---|
 | `-p ohos -libs zlib`，**不带任何参数** | 自动选 `windows-x64`/`linux-x64` 包、下载、校验、解压、构建，产物在 `install_ohos_arm64` |
 | `-p ohos -libs zlib`（不传 `-arch`） | 自动 arm64 |
-| `-ohosSdkUrl` 指向同一包的镜像 | 覆盖生效，sha256 仍按登记值校验 |
+| `OHOS_SDK_ROOT` 指向本机 DevEco 的 `sdk` 目录 | 直接复用，不下载 |
 | 6 个库全绿 | `install_ohos_arm64/<lib>/{include,lib}` 齐全 |
 
 ### 7.3 回归
@@ -693,9 +697,9 @@ cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/i
 | 境外 runner 拉华为 CDN 过慢 | CI 变慢而非失败 | 先实测；不可接受时改对象存储，同样是改 json |
 | 签名 URL 进了公开仓库 | 他人可免登录下载 SDK | 该 SDK 本身是公开分发的，风险有限；若需收紧，后续换私有对象存储并改 4 条 URL |
 | SDK 内部布局随版本变化 | 解析器失效 | 全部做存在性探测，不硬编码 `build-tools` 路径（已实测 26.0.0.865 的 ninja 在 `cmake/bin` 下） |
-| 包体 2.53 GiB / 10.9 万条目 | 下载慢、解压慢、占磁盘 | 用 `curl -C -` 续传 + `tar -xf` 解压；CI 侧用 `actions/cache` 缓存解压后的目录 |
-| `Invoke-WebRequest` 处理 2.5GB 包 | 内存暴涨或中途失败 | 见 §5.7，改用 `curl.exe` |
-| 误用 HEAD 探活 | 把有效链接判为 403 失效 | 只用 `GET` + `Range: bytes=0-0` 读 `Content-Range` |
+| 包体 2.53 GiB / 10.9 万条目 | 下载慢、解压慢、占磁盘 | `curl -C -` 续传 + `tar/unzip` 解压；**解压后实测 7.5 GiB**，CI 侧缓存策略见 §5.6 |
+| `Invoke-WebRequest` 处理 2.5GB 包 | 内存暴涨或中途失败 | 见 §5.7，改用 `curl.exe`（保留 `Invoke-WebRequest` 兜底） |
+| 误用 HEAD 探活 | 把有效链接判为 403 失效 | 不用 HEAD；HTTP 码从下载请求的 `-w '%{http_code}'` 取 |
 | curl 的 `CMAKE_FIND_ROOT_PATH` 与 toolchain 冲突 | 理论上不冲突（toolchain 用 `list(APPEND)`），但 `MODE_PACKAGE=ONLY` 仍可能漏找 | 优先 `-DOPENSSL_ROOT_DIR` / `-DCMAKE_PREFIX_PATH`；必要时 `-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH` |
 | openssl 复用 `linux-aarch64` 目标的细节差异（如 `getrandom` 探测） | 配置期告警或链接失败 | 以 `configdata.pm --dump` 为准逐项核对；必要时加 `no-asm` 做二分 |
 | jpeg-turbo 的 NEON 汇编与 OHOS clang 不兼容 | 编译失败 | 先用 `-DWITH_SIMD=OFF` 保底，再单独回归 SIMD |
@@ -721,6 +725,8 @@ cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/i
 | 9 | 发布包目录名 | `lib/ohos/arm64-v8a`（与 android 同构，下游按 ABI 取） |
 | 10 | 是否需要 `.so` | **不要**。与 android 现状一致；且 `options_unix` 本来就关了 shared，只出 `.a` 是默认行为 |
 | 11 | 是否启用 CI ohos job | 启用，地址已在登记表里，CI 不需要配 secret |
+| 12 | SDK 版本维度 | **单版本**，与 cmake/ndk/ninja 一致；缓存无版本目录层，换版本 = 替换 4 条条目 |
+| 13 | 是否新增命令行参数 | **不新增**。`-ohosSdk` / `-ohosSdkUrl` / `-ohosSdkVer` 均不实现，覆盖只靠 `OHOS_SDK_ROOT` 等环境变量（对齐 android 的 `ANDROID_HOME`） |
 
 ### 后续可选优化（不阻塞一期）
 
@@ -736,17 +742,21 @@ cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/i
 ### 10.1 命令速查
 
 ```powershell
-# 只校验 SDK 与工具链
-.\1k\1kiss.ps1 -p ohos -a arm64 -setupOnly -ohosSdk D:\path\to\sdk
+# 只校验 SDK 与工具链（无参数时自动用缓存，没有就按登记表下载）
+.\1k\1kiss.ps1 -p ohos -a arm64 -setupOnly
+
+# 复用本机已装的 DevEco / Command Line Tools，跳过下载
+$env:OHOS_SDK_ROOT = 'D:\path\to\sdk'
+.\1k\1kiss.ps1 -p ohos -setupOnly
 
 # 构建单个库
-.\build.ps1 -p ohos -libs zlib -ohosSdk D:\path\to\sdk
+.\build.ps1 -p ohos -libs zlib
 
 # 构建一期全部库
-.\build.ps1 -p ohos -libs 'zlib,openssl,curl,cares,opus,jpeg-turbo' -ohosSdk D:\path\to\sdk
+.\build.ps1 -p ohos -libs 'zlib,openssl,curl,cares,opus,jpeg-turbo'
 
 # 校验产物架构（用 SDK 自带的 llvm-readelf）
-& "<native>\llvm\bin\llvm-readelf" -h install_ohos_arm64\zlib\lib\libz.a
+& "$env:OHOS_SDK_NATIVE\llvm\bin\llvm-readelf" -h install_ohos_arm64\zlib\lib\libz.a
 ```
 
 ### 10.2 关键行号索引（基线 b12e9ca）
@@ -781,6 +791,10 @@ cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/i
 | `dist.sh` | 108-150 | 平台专属 config 头 |
 | `platforms.cmake` | 103-105 | 已有的 OHOS 分支 |
 | `platforms.cmake` | 110-125 | `ARCH_ALIAS` 推导 |
+
+> 上表是基线 `b12e9ca` 的行号，用于读原始代码。Phase 0 新增的 OHOS 段落位置：
+> `1kiss.ps1` 的 `setup_android_sdk()` 之后（`# OHOS (HarmonyOS) SDK` 注释块，含 `find_ohos_native` /
+> `fetch_ohos_sdk` / `setup_ohos_sdk`），以及 `preprocess_andorid()` 之后的 `preprocess_ohos()`。
 
 ### 10.3 名词
 

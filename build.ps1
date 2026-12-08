@@ -10,6 +10,13 @@ param(
 $target_os = $platform
 $target_cpu = $arch
 
+# normalize here as well: install_path below is derived from $target_os before
+# 1k/1kiss.ps1 (which does its own normalization) is dot-sourced
+if ($target_os) {
+    $target_os_norm = @{ harmony = 'ohos'; harmonyos = 'ohos' }[$target_os]
+    if ($target_os_norm) { $target_os = $target_os_norm }
+}
+
 Set-Alias println Write-Host
 
 function mkdirs($path) {
@@ -50,16 +57,28 @@ function Expand-BuildOptions([string]$text) {
 
 # determine build lib list
 if (!$libs) {
-    $libs = @(
-        'zlib'
-        'openssl'
-        'opus'
-        'cares'
-        'curl'
-        'jpeg-turbo'
-        'luajit'
-        'angle'
-    )
+    if ($target_os -eq 'ohos') {
+        # openssl needs a dedicated Configure branch and curl depends on it;
+        # luajit/angle are out of scope for ohos, so don't run them by default
+        $libs = @(
+            'zlib'
+            'opus'
+            'cares'
+            'jpeg-turbo'
+        )
+    }
+    else {
+        $libs = @(
+            'zlib'
+            'openssl'
+            'opus'
+            'cares'
+            'curl'
+            'jpeg-turbo'
+            'luajit'
+            'angle'
+        )
+    }
 }
 else {
     if ($libs -isnot [array]) {
@@ -75,6 +94,12 @@ println "1kiss: _1k_root=$_1k_root"
 println "1kiss: env:NO_DLL=$env:NO_DLL"
 
 if ($target_cpu -eq 'amd64_arm64') {
+    $target_cpu = 'arm64'
+}
+
+# without this, install_path becomes `install_ohos_` while 1k/1kiss.ps1
+# defaults ohos to arm64 and installs into install_ohos_arm64
+if (!$target_cpu -and $target_os -eq 'ohos') {
     $target_cpu = 'arm64'
 }
 
@@ -110,7 +135,10 @@ if ($target_os -eq 'osx') {
 }
 
 . $1k_script -p $target_os -a $target_cpu @forward_args -setupOnly -ndkOnly
-setup_nasm
+if (!$Global:is_ohos) {
+    # nasm is only needed by x86 asm builds, ohos targets are arm64 by default
+    setup_nasm
+}
 
 if ($IsWin) {
     #relocate powershell.exe to opensource edition pwsh.exe to solve angle gclient execute issues:
@@ -165,7 +193,7 @@ if ($is_win_family) {
 }
 else {
     $os_family = 'unix'
-    if ($Global:is_ios -or $Global:is_tvos -or $Global:is_android) {
+    if ($Global:is_ios -or $Global:is_tvos -or $Global:is_android -or $Global:is_ohos) {
         $embed_family = 'embed'
     }
 }

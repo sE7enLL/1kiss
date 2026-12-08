@@ -227,6 +227,8 @@ $cmake_generators = @{
     'tvos'    = 'Xcode'
     'watchos' = 'Xcode'
     'linux'   = 'Unix Makefiles'
+    # ohos: system generators fail to detect the SDK clang (e.g. `unable to find library -lOSdependent`)
+    'ohos'    = 'Ninja'
 }
 
 # refer to: https://developer.android.com/studio#command-line-tools-only
@@ -329,7 +331,7 @@ if (!$TARGET_OS) {
     $TARGET_OS = $options.p = @('win32', 'linux', 'osx')[$HOST_OS_INT]
 }
 else {
-    $target_os_norm = @{winuwp = 'winrt'; mac = 'osx' }[$TARGET_OS]
+    $target_os_norm = @{winuwp = 'winrt'; mac = 'osx'; harmony = 'ohos'; harmonyos = 'ohos' }[$TARGET_OS]
     if ($target_os_norm) {
         $TARGET_OS = $target_os_norm
     }
@@ -355,6 +357,7 @@ $Global:is_winrt = $TARGET_OS -eq 'winrt'
 $Global:is_mac = $TARGET_OS -eq 'osx'
 $Global:is_linux = $TARGET_OS -eq 'linux'
 $Global:is_android = $TARGET_OS -eq 'android'
+$Global:is_ohos = $TARGET_OS -eq 'ohos'
 $Global:is_ios = $TARGET_OS -eq 'ios'
 $Global:is_tvos = $TARGET_OS -eq 'tvos'
 $Global:is_watchos = $TARGET_OS -eq 'watchos'
@@ -373,7 +376,7 @@ $null = [bool]::TryParse($env:use_msvcr14x, [ref]$Script:use_msvcr14x)
 if (!$is_wasm) {
     $TARGET_CPU = $options.a
     if (!$TARGET_CPU) {
-        $TARGET_CPU = @{'ios' = 'arm64'; 'tvos' = 'arm64'; 'watchos' = 'arm64'; 'android' = 'arm64'; }[$TARGET_OS]
+        $TARGET_CPU = @{'ios' = 'arm64'; 'tvos' = 'arm64'; 'watchos' = 'arm64'; 'android' = 'arm64'; 'ohos' = 'arm64'; }[$TARGET_OS]
         if (!$TARGET_CPU) {
             $TARGET_CPU = $HOST_CPU
         }
@@ -415,6 +418,7 @@ $toolchains = @{
     'watchos' = 'clang'; # xcode clang
     'wasm'    = 'clang'; # emcc clang
     'wasm64'  = 'clang'; # emcc clang
+    'ohos'    = 'clang'; # ohos sdk clang
 }
 if (!$TOOLCHAIN) {
     $TOOLCHAIN = $toolchains[$TARGET_OS]
@@ -1472,6 +1476,324 @@ function setup_android_sdk() {
     return $sdk_root, $ndk_root
 }
 
+# ---------------------------------------------------------------------------
+# OHOS (HarmonyOS) SDK
+#
+# The SDK is used as one indivisible bundle: clang, sysroot, ohos.toolchain.cmake
+# and the SDK's own cmake/ninja all come from the same package, mixing them with
+# host tools breaks toolchain detection. Resolution mirrors android: environment
+# first, then the local cache, then the package registered in 1k/ohos-sdk.json.
+# ---------------------------------------------------------------------------
+
+# 1kiss arch -> OHOS ABI, the only place ABI names may appear (mirrors preprocess_andorid)
+$Script:ohos_abi_archs = @{ arm64 = 'arm64-v8a'; armv7 = 'armeabi-v7a'; x64 = 'x86_64' }
+# 1kiss arch -> target triple prefix of the SDK lib dirs: llvm/lib/<triple>-linux-ohos
+$Script:ohos_arch_triples = @{ arm64 = 'aarch64'; armv7 = 'arm'; x64 = 'x86_64' }
+
+# Normalize the accepted SDK layouts to the `native` dir. All of them are plain
+# roots, no directory scan: the cache below is unpacked to the same shape.
+#   <root>                                 native dir itself
+#   <root>/native                          <root>/<host>/native
+#   <root>/<host>/native                   ohos-sdk bundle root
+#   <root>/default/openharmony/native      DevEco Studio `sdk` dir
+#   <root>/sdk/default/openharmony/native  Command Line Tools root, and our cache
+function find_ohos_native([string]$root) {
+    if (!$root -or !$1k.isdir($root)) { return $null }
+    $root = $1k.realpath($root)
+    $marker = 'build/cmake/ohos.toolchain.cmake'
+    $host_dir = @('windows', 'linux', 'macos')[$HOST_OS_INT]
+
+    foreach ($candidate in @(
+            $root,
+            (Join-Path $root 'native'),
+            (Join-Path $root "$host_dir/native"),
+            (Join-Path $root 'default/openharmony/native'),
+            (Join-Path $root 'sdk/default/openharmony/native'))) {
+        if ($1k.isfile((Join-Path $candidate $marker))) { return $1k.realpath($candidate) }
+    }
+
+    return $null
+}
+
+# Download (resumable), verify (size + sha256) and unpack the registered package
+function fetch_ohos_sdk($entry, [string]$platform) {
+    $sdk_root = Join-Path $install_prefix 'ohos-sdk'
+    # same place as every other 1kiss package, the version is in the file name
+    $file_name = $entry.file
+    if (!$file_name) { $file_name = Split-Path $entry.url.Split('?')[0] -Leaf }
+    $pkg_path = Join-Path $download_path $file_name
+    $expected_size = [long]$entry.size
+
+    $need_download = $true
+    if ($1k.isfile($pkg_path)) {
+        $have_size = (Get-Item $pkg_path).Length
+        if ($expected_size -and $have_size -eq $expected_size) {
+            $need_download = $false
+            $1k.println("Using cached package: $pkg_path")
+        }
+        elseif ($have_size -gt $expected_size) {
+            Remove-Item $pkg_path -Force
+        }
+    }
+
+    if ($need_download) {
+        $1k.println("Downloading OHOS SDK ($platform) to $pkg_path ...")
+        $curl = @('curl', 'curl.exe')[$IsWin]
+        $http_code = $null
+        $downloaded = $false
+        if (info_cmd $curl) {
+            # -C - resumes a partial transfer, -w keeps the http status for the error below
+            $curl_args = @('-L', '-C', '-', '--fail', '--retry', '3', '--retry-delay', '5')
+            if ($Global:is_gh_act) { $curl_args += '-sS' }
+            $curl_args += @('-o', $pkg_path, '-w', '%{http_code}', $entry.url)
+            $http_code = & $curl @curl_args
+            $downloaded = ($LASTEXITCODE -eq 0)
+            $Global:LASTEXITCODE = 0
+        }
+        else {
+            try {
+                Invoke-WebRequest -Uri $entry.url -OutFile $pkg_path
+                $downloaded = $true
+            }
+            catch { }
+        }
+        if (!$downloaded) {
+            # never resume from a zero length file left by a failed request
+            if ($1k.isfile($pkg_path) -and (Get-Item $pkg_path).Length -eq 0) { Remove-Item $pkg_path -Force }
+            $http_msg = ''
+            if ("$http_code" -match '^\d{3}$') { $http_msg = " (HTTP $http_code)" }
+            throw @"
+1kiss: OHOS SDK 下载失败$http_msg
+  平台: $platform
+  地址: $($entry.url)
+  处理: 更新 1k/ohos-sdk.json 里该条目的 url，或设置 OHOS_SDK_ROOT 指向已解压的 SDK
+"@
+        }
+        $1k.println("Downloaded $([math]::Round((Get-Item $pkg_path).Length / 1MB, 1)) MiB")
+    }
+
+    # a wrong size fails faster than hashing 2.5GiB and catches truncated transfers
+    $actual_size = (Get-Item $pkg_path).Length
+    if ($expected_size -and ($actual_size -ne $expected_size)) {
+        throw @"
+1kiss: OHOS SDK 包大小不符
+  文件: $pkg_path
+  期望: $expected_size
+  实际: $actual_size
+  处理: 删除该文件后重试
+"@
+    }
+
+    $expected_hash = "$($entry.sha256)".ToLower()
+    $actual_hash = (Get-FileHash -Path $pkg_path -Algorithm SHA256).Hash.ToLower()
+    if ($expected_hash -and ($actual_hash -ne $expected_hash)) {
+        throw @"
+1kiss: OHOS SDK 校验失败 (sha256)
+  文件: $pkg_path
+  期望: $expected_hash
+  实际: $actual_hash
+  处理: 删除该文件后重试；若仍失败，说明 1k/ohos-sdk.json 的 sha256 与 url 不是同一个包
+"@
+    }
+
+    # bsdtar (win10 1803+/macos) reads zip and is far faster than Expand-Archive on
+    # a 100k entry archive; gnu tar (linux) cannot read zip at all
+    $1k.rmdirs($sdk_root) # never merge into a previous incomplete extraction
+    $1k.mkdirs($sdk_root)
+    $1k.println("Expanding $file_name to $sdk_root ...")
+    $expanded = $false
+    if (info_cmd 'tar') {
+        & tar -xf $pkg_path -C $sdk_root
+        $expanded = ($LASTEXITCODE -eq 0)
+        $Global:LASTEXITCODE = 0
+        if (!$expanded) { $1k.println("tar cannot expand this archive, trying unzip ...") }
+    }
+    if (!$expanded -and (info_cmd 'unzip')) {
+        & unzip -q -o $pkg_path -d $sdk_root
+        $expanded = ($LASTEXITCODE -eq 0)
+        $Global:LASTEXITCODE = 0
+    }
+    if (!$expanded -and (info_cmd '7z')) {
+        & 7z x $pkg_path "-o$sdk_root" -y 1>$null
+        $expanded = ($LASTEXITCODE -eq 0)
+        $Global:LASTEXITCODE = 0
+    }
+    if (!$expanded) {
+        Expand-Archive -Path $pkg_path -DestinationPath $sdk_root -Force
+    }
+
+    # the package keeps everything under command-line-tools/: lift it so the cache
+    # layout is ohos-sdk/sdk/default/openharmony/native, like cmake/ninja are flat
+    $clt = Join-Path $sdk_root 'command-line-tools'
+    if ($1k.isdir($clt)) {
+        Get-ChildItem -Path $clt -Force | Move-Item -Destination $sdk_root -Force
+        $1k.rmdirs($clt)
+    }
+    # the mac package also ships a __MACOSX/ sibling
+    $1k.rmdirs((Join-Path $sdk_root '__MACOSX'))
+
+    return $sdk_root
+}
+
+function setup_ohos_sdk() {
+    # fail fast on an unsupported ABI: never download 2.5GiB for an arch we can't target
+    $abi = $Script:ohos_abi_archs[$TARGET_CPU]
+    if (!$abi) {
+        throw "1kiss: unsupported OHOS arch: $TARGET_CPU (supported: arm64, armv7, x64)"
+    }
+
+    $native = $null
+    $origin = $null
+
+    # 1. reuse an installed DevEco Studio / command line tools (same idea as ANDROID_HOME)
+    foreach ($env_name in @('OHOS_SDK_ROOT', 'HARMONYOS_SDK_ROOT', 'DEVECO_SDK_HOME')) {
+        $env_root = [System.Environment]::GetEnvironmentVariable($env_name)
+        if (!$env_root) { continue }
+        $native = find_ohos_native $env_root
+        if ($native) {
+            $origin = "env:$env_name"
+            break
+        }
+        $1k.println("env:$env_name=$env_root has no OHOS native SDK, ignored")
+    }
+
+    $sdk_root = Join-Path $install_prefix 'ohos-sdk'
+
+    # 2. already unpacked in the local cache
+    if (!$native) {
+        $native = find_ohos_native $sdk_root
+        if ($native) { $origin = 'cache' }
+    }
+
+    # 3. download and unpack the package registered in 1k/ohos-sdk.json
+    if (!$native) {
+        $conf_file = Join-Path $PSScriptRoot 'ohos-sdk.json'
+        if (!$1k.isfile($conf_file)) {
+            throw @"
+1kiss: OHOS SDK 登记表缺失
+  期望: $conf_file
+  处理: 从仓库恢复该文件，或设置 OHOS_SDK_ROOT 指向已解压的 SDK
+"@
+        }
+
+        $platform = "$HOST_OS-$HOST_CPU"
+        $conf = ConvertFrom-Json (Get-Content $conf_file -raw)
+        if (!$conf.packages) {
+            throw "1kiss: OHOS SDK 登记表格式错误(缺少 packages): $conf_file"
+        }
+        $entry = $conf.packages.PSObject.Properties[$platform]
+        if (!$entry) {
+            throw @"
+1kiss: OHOS SDK 未登记当前平台 $platform
+  登记表: $conf_file
+  已登记平台: $(@($conf.packages.PSObject.Properties.Name) -join ', ')
+  处理: 在 packages 下补充 "$platform" 条目 (file/size/sha256/url)
+"@
+        }
+
+        $native = find_ohos_native (fetch_ohos_sdk $entry.Value $platform)
+        if (!$native) {
+            throw @"
+1kiss: OHOS SDK 解压后未找到 native 工具链目录
+  解压到: $sdk_root
+  处理: 删除该目录后重试；若仍失败，说明包结构与 1k/ohos-sdk.json 登记的不一致
+"@
+        }
+        $origin = 'downloaded'
+    }
+
+    $llvm_bin = Join-Path $native 'llvm/bin'
+    $tools_bin = Join-Path $native 'build-tools/cmake/bin'
+    $sysroot_inc = Join-Path $native 'sysroot/usr/include'
+    $toolchain_file = Join-Path $native 'build/cmake/ohos.toolchain.cmake'
+    $clang = Join-Path $llvm_bin "clang$Global:EXE_SUFFIX"
+
+    $errors = @()
+    if (!$1k.isfile($toolchain_file)) { $errors += "工具链文件缺失: $toolchain_file" }
+    if (!$1k.isfile($clang)) { $errors += "clang 缺失: $clang" }
+    foreach ($tool in @('llvm-ar', 'llvm-ranlib')) {
+        $tool_path = Join-Path $llvm_bin "$tool$Global:EXE_SUFFIX"
+        if (!$1k.isfile($tool_path)) { $errors += "$tool 缺失: $tool_path" }
+    }
+    if (!$1k.isdir($sysroot_inc)) {
+        $errors += "sysroot 缺失: $sysroot_inc"
+    }
+    elseif (!(Get-ChildItem -Path $sysroot_inc -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+        $errors += "sysroot 为空: $sysroot_inc"
+    }
+    # the toolchain links with an explicit -lunwind, so a missing libunwind.a
+    # fails every try_compile with `unable to find library -lunwind`
+    $libunwind = Join-Path $native "llvm/lib/$($Script:ohos_arch_triples[$TARGET_CPU])-linux-ohos/libunwind.a"
+    if (!$1k.isfile($libunwind)) { $errors += "libunwind 缺失: $libunwind" }
+
+    $meta_file = Join-Path $native 'oh-uni-package.json'
+    $meta = $null
+    if ($1k.isfile($meta_file)) {
+        try { $meta = ConvertFrom-Json (Get-Content $meta_file -raw) } catch { }
+    }
+    if (!$meta) { $errors += "SDK 元数据缺失或无法解析: $meta_file" }
+
+    if ($errors.Count) {
+        throw @"
+1kiss: OHOS SDK 校验失败 ($native)
+  缺失/异常组件:
+    $($errors -join ([Environment]::NewLine + '    '))
+  处理: 删除该目录后重试，或用 OHOS_SDK_ROOT 指向完整的 SDK
+"@
+    }
+
+    # the whole bundle must win over host tools, otherwise clang/cmake/ninja get mixed
+    $1k.addpath($llvm_bin)
+    if ($1k.isdir($tools_bin)) { $1k.addpath($tools_bin) }
+
+    $cmake_prog = Join-Path $tools_bin "cmake$Global:EXE_SUFFIX"
+    $cmake_ver = $null
+    if ($1k.isfile($cmake_prog)) {
+        $cmake_ver = (& $cmake_prog --version 2>$null | Select-Object -First 1)
+        if ("$cmake_ver" -match '(\d+\.\d+\.\d+)') { $cmake_ver = $Matches[1] }
+    }
+    else {
+        Write-Warning "1kiss: OHOS SDK has no bundled cmake ($cmake_prog), falling back to host cmake"
+        $cmake_prog, $cmake_ver = setup_cmake
+    }
+
+    $ninja_prog = Join-Path $tools_bin "ninja$Global:EXE_SUFFIX"
+    $ninja_ver = $null
+    if ($1k.isfile($ninja_prog)) {
+        $ninja_ver = (& $ninja_prog --version 2>$null | Select-Object -First 1)
+        if ("$ninja_ver" -match '(\d+\.\d+\.\d+)') { $ninja_ver = $Matches[1] }
+    }
+    else {
+        Write-Warning "1kiss: OHOS SDK has no bundled ninja ($ninja_prog), falling back to host ninja"
+        $ninja_prog = setup_ninja
+    }
+
+    $clang_ver = (& $clang --version 2>$null | Select-Object -First 1)
+    if ("$clang_ver" -match '(\d+\.\d+\.\d+)') { $clang_ver = $Matches[1] }
+
+    $Global:LASTEXITCODE = 0
+    $Global:OHOS_SDK_NATIVE = $native
+    $env:OHOS_SDK_NATIVE = $native
+
+    if ($Script:1k_env['ohos_sdk_root'] -ne $native) {
+        $Script:1k_env['ohos_sdk_root'] = $native
+        [System.IO.File]::WriteAllText($1k_env_file, (ConvertTo-Props $Script:1k_env))
+    }
+
+    $1k.println("OHOS SDK $($meta.version) (api=$($meta.apiVersion), platform=$($meta.platformVersion)) native: $native ($origin)")
+    $1k.println("Using OHOS clang: $clang, version: $clang_ver")
+    $1k.println("Using OHOS cmake: $cmake_prog, version: $cmake_ver")
+    $1k.println("Using OHOS ninja: $ninja_prog, version: $ninja_ver")
+
+    return [ordered]@{
+        native    = $native
+        cmake     = $cmake_prog
+        cmake_ver = $cmake_ver
+        ninja     = $ninja_prog
+        ninja_ver = $ninja_ver
+    }
+}
+
 # enable emsdk emcmake
 function setup_emsdk() {
     $emcc_prog, $emcc_ver = find_prog -name 'emsdk' -cmd 'emcc' -silent $true
@@ -1751,6 +2073,30 @@ function preprocess_andorid() {
     return , $outputOptions
 }
 
+function preprocess_ohos() {
+    $outputOptions = @()
+
+    # ABI names must not leak anywhere else, same single mapping point as android
+    $ohos_arch = $Script:ohos_abi_archs[$options.a]
+    if (!$ohos_arch) {
+        throw "1kiss: unsupported OHOS arch: $($options.a) (supported: arm64, armv7, x64)"
+    }
+
+    $native = $Global:OHOS_SDK_NATIVE
+    if (!$native) {
+        throw "1kiss: OHOS_SDK_NATIVE is not set, setup did not run for target ohos"
+    }
+
+    # ohos.toolchain.cmake derives OHOS_SDK_NATIVE, the compiler, sysroot and
+    # target triple from its own location, so only these four are needed here.
+    $outputOptions += "-DCMAKE_TOOLCHAIN_FILE=$(Join-Path $native 'build/cmake/ohos.toolchain.cmake')"
+    $outputOptions += "-DOHOS_ARCH=$ohos_arch"
+    $outputOptions += '-DOHOS_PLATFORM=OHOS'
+    $outputOptions += '-DOHOS_STL=c++_static'
+
+    return , $outputOptions
+}
+
 function preprocess_osx() {
     $outputOptions = @()
     $arch = $options.a
@@ -1816,6 +2162,10 @@ function validHostAndToolchain() {
             'host'      = @{'windows' = $True; 'linux' = $True; 'macos' = $True };
             'toolchain' = @{'clang' = $True; };
         };
+        'ohos'    = @{
+            'host'      = @{'windows' = $True; 'linux' = $True; 'macos' = $True };
+            'toolchain' = @{'clang' = $True; };
+        };
         'osx'     = $appleTable;
         'ios'     = $appleTable;
         'tvos'    = $appleTable;
@@ -1845,6 +2195,7 @@ $preprocessTable = @{
     'winrt'   = ${function:preprocess_win};
     'linux'   = ${function:preprocess_linux};
     'android' = ${function:preprocess_andorid};
+    'ohos'    = ${function:preprocess_ohos};
     'osx'     = ${function:preprocess_osx};
     'ios'     = ${function:preprocess_ios};
     'tvos'    = ${function:preprocess_ios};
@@ -1856,9 +2207,20 @@ $preprocessTable = @{
 validHostAndToolchain
 
 ########## setup build tools if not installed #######
+# OHOS brings its own clang/sysroot/cmake/ninja: setup must run before
+# setup_cmake, otherwise a host cmake is picked and never gets replaced.
+$ohos_sdk = $null
+if ($Global:is_ohos) {
+    $ohos_sdk = setup_ohos_sdk
+    $cmake_prog = $ohos_sdk.cmake
+    $Script:cmake_ver = $ohos_sdk.cmake_ver
+}
+
 setup_unzip
-setup_axslcc
-$cmake_prog, $Script:cmake_ver = setup_cmake
+if (!$Global:is_ohos) {
+    setup_axslcc
+    $cmake_prog, $Script:cmake_ver = setup_cmake
+}
 
 if ($Global:is_win_family) {
     find_vs
@@ -1899,6 +2261,10 @@ elseif ($Global:is_android) {
         $1k.addpath($env:ANDROID_NDK_BIN)
         $clang_prog, $clang_ver = find_prog -name 'clang'
     }
+}
+elseif ($Global:is_ohos) {
+    # the SDK bundle ships its own ninja next to its cmake, never use the host one
+    $ninja_prog = $ohos_sdk.ninja
 }
 elseif ($Global:is_wasm) {
     $ninja_prog = setup_ninja
@@ -2093,7 +2459,7 @@ if (!$setupOnly) {
                     $CONFIG_ALL_OPTIONS += "-DCMAKE_BUILD_TYPE=$optimize_flag"
                 }
 
-                if ($using_ninja -and $Global:is_android) {
+                if ($using_ninja -and ($Global:is_android -or $Global:is_ohos)) {
                     $CONFIG_ALL_OPTIONS += "-DCMAKE_MAKE_PROGRAM=$ninja_prog"
                 }
             }

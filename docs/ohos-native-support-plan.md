@@ -638,9 +638,39 @@ clang 15.0.4 / cmake 3.28.2 / ninja 1.13.2；四条登记 URL 用 `Range: 0-0` �
   对 msvc / linux / android / osx / wasm 这些 flags 里没有逗号的平台，拆分结果与旧实现逐 token 相同；
   顺带修掉了 flags 全空时 `echo`（`Write-Output`）会索要 `InputObject` 的问题
 
-### Phase 2：openssl
+### Phase 2：openssl —— ✅ 已完成（真编译在 WSL 上跑通）
 
 **通过标准**：`libssl.a` + `libcrypto.a` + 完整头文件；`configdata.pm --dump` 里目标为 `linux-aarch64`；无 `getcontext` 相关未定义符号。
+
+Windows 宿主跑不了（无 perl / GNU make，且无扩展名的 `./Configure` 在 PowerShell 下是空操作），
+所以 `build1.ps1` 里对 ohos 加了前置守卫，真编译留给 CI / WSL。
+
+**实现**（`src/openssl/build1.ps1` 一个 `elseif ($Global:is_ohos)` 分支）：
+
+- 目标复用 `linux-<arch>`（`arm64→aarch64`、`armv7→arm`、`x64→x86_64`）——上游 OpenSSL 3.0.22 的
+  `Configurations/` 里没有任何 ohos target；对比安卓之所以只要 3 行，是 `15-android.conf`（291 行）
+  在源码里替它做了 NDK/sysroot/工具链推导
+- 工具链整体替换：`CC=<native>/llvm/bin/clang --target=<triple>-linux-ohos --sysroot=<native>/sysroot -D__MUSL__`，
+  配 `llvm-ar/ranlib/nm`；triple 取自 SDK 的 `ohos.toolchain.cmake`
+- **不需要 `--libdir=lib`**：`linux-aarch64` 没有 `multilib`（只有 x86_64/ppc64/s390x/sparcv9 有 `multilib=64`），
+  `LIBDIR` 默认就是 `lib`，`clean1.ps1` 不用改
+- 不动 `1k/ossl-build.conf`（里面只有 Apple 自定义 target），不动 `build.yml` 的 `options_*`
+
+**已验证**（2026-12-08，WSL Ubuntu 24.04 + Windows 版 OHOS SDK）：
+
+- 参数拼装：`CONFIG_ALL_OPTIONS=… no-hw linux-aarch64 --prefix=… --openssldir=…`；
+  windows 宿主 / 缺 `OHOS_SDK_NATIVE` / 不支持 arch 三条负例都有可操作报错
+- OHOS 工具链：用 `clang.exe --target=aarch64-linux-ohos --sysroot=<native>/sysroot -D__MUSL__` 编译，
+  产物 `t.o` 与 `llvm-ar` 归档均为 **ELF64 / REL / AArch64**；`-M` 列出的头文件全部来自 SDK sysroot，
+  没有混入宿主 `/usr/include`
+- **真编译（aarch64，OHOS clang）**：`Configure linux-aarch64 → make → install_sw` 全过，
+  共 1026 次 clang 调用（含 aarch64 perlasm 汇编）；产出 `libcrypto.a` 7.7 MB、`libssl.a` 1.2 MB、
+  135 个头文件，均落在 `out/lib/`/`out/include/`（无 `lib64`，印证上面的推断）；
+  `llvm-readelf -h` 两个库都是 **ELF64 / AArch64**，`llvm-nm` 查 **无 getcontext 相关符号**
+
+> WSL 上 `install_sw` 曾挂在 `llvm-ranlib.exe` 不认绝对 POSIX 路径（Makefile 写死 SDK 路径），
+> 用 `make RANLIB=ranlib install_sw` 覆盖即可完成；这是 WSL + Windows 版 SDK 混搭的环境问题，
+> CI 用 Linux 版 SDK 全程 POSIX 路径，不会触发，代码无需改动。
 
 ### Phase 3：curl → cares → opus → jpeg-turbo
 

@@ -79,6 +79,35 @@ else {
             $env:LDFLAGS = "$env:LDFLAGS -sMEMORY64" # may don't require
         }
     }
+    elseif ($Global:is_ohos) {
+        # upstream has no ohos target: reuse linux-* and replace the whole toolchain,
+        # which is what other HarmonyOS ports of openssl do
+        if ($HOST_OS_INT -eq $HOST_WIN) {
+            throw @"
+1kiss: openssl for ohos cannot be built on a windows host
+  reason : Configure generates a GNU makefile, so perl + GNU make are required
+  action : build it on CI (ubuntu-latest) or inside WSL
+"@
+        }
+
+        $ohos_arch = @{'arm64' = 'aarch64'; 'armv7' = 'arm'; 'x64' = 'x86_64' }[$target_cpu]
+        if (!$ohos_arch) { throw "openssl: unsupported ohos arch: $target_cpu" }
+
+        $native = $Global:OHOS_SDK_NATIVE
+        if (!$native) { throw "openssl: OHOS_SDK_NATIVE is not set, run setup_ohos_sdk first" }
+
+        # linux-aarch64 does not set multilib, so headers and libs land in
+        # <prefix>/{include,lib} and clean1.ps1 needs no lib64 handling
+        $TARGET_OPTIONS += "linux-$ohos_arch"
+
+        $triple = "$ohos_arch-linux-ohos"
+        $cc_flags = "--target=$triple --sysroot=$native/sysroot -D__MUSL__"
+        $env:CC = "$native/llvm/bin/clang $cc_flags"
+        $env:CXX = "$native/llvm/bin/clang++ $cc_flags"
+        $env:AR = "$native/llvm/bin/llvm-ar"
+        $env:RANLIB = "$native/llvm/bin/llvm-ranlib"
+        $env:NM = "$native/llvm/bin/llvm-nm"
+    }
 }
 
 $CONFIG_ALL_OPTIONS += $TARGET_OPTIONS

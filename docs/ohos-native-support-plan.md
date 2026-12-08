@@ -612,7 +612,7 @@ clang 15.0.4 / cmake 3.28.2 / ninja 1.13.2；四条登记 URL 用 `Range: 0-0` �
 > 而 `native` 只有约 2.7 GiB —— 方案早期估的 2.7 GiB 只是 native 部分。这直接影响 Phase 4 的
 > `actions/cache`（10 GB/仓库），届时再定策略。
 
-### Phase 1：zlib 打通端到端
+### Phase 1：zlib 打通端到端 —— ✅ 已完成
 
 ```powershell
 .\build.ps1 -p ohos -libs zlib
@@ -624,6 +624,19 @@ clang 15.0.4 / cmake 3.28.2 / ninja 1.13.2；四条登记 URL 用 `Range: 0-0` �
 - 编译器目标为 AArch64 / OHOS，而非 Windows
 - 产出 `install_ohos_arm64/zlib/include/zlib.h` 与 `lib/libz.a`
 - `llvm-readelf -h` 显示 ELF64 / AArch64（**不是** PE/COFF）
+
+**落地情况**（Windows 主机实测，构建退出码 0）：
+
+- 配置命令行末尾是 `-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MAKE_PROGRAM=…/ninja.exe`，
+  工具链四项（`ohos.toolchain.cmake` / `arm64-v8a` / `OHOS` / `c++_static`）齐备；
+  clang 自报 `The C compiler identification is Clang 15.0.4`，C flags 带 `-D__MUSL__`、`CMAKE_SYSROOT` 指向 SDK
+- 产物：`lib/libz.a`（161 KB）、`include/zlib.h`、`include/zconf.h`；`llvm-readelf -h` 为 **ELF64 / REL / AArch64**
+- zlib 的 `build.yml` **无需改动**（无 `targets` 门，自动纳入）
+- 顺手修了 `1k/dm/dm.ps1`：`-dm` 探针用 `Invoke-Expression "echo $cflags"` 把 flags 拆成参数数组，
+  而 flags 里只要出现**逗号**（ohos toolchain 注入的 `-Wa,--noexecstack` 就是）PowerShell 会在解析阶段
+  报 `Missing argument in parameter list`，随后整串 flags 被当成单个参数传给 clang 而报错；改为按空白切分。
+  对 msvc / linux / android / osx / wasm 这些 flags 里没有逗号的平台，拆分结果与旧实现逐 token 相同；
+  顺带修掉了 flags 全空时 `echo`（`Write-Output`）会索要 `InputObject` 的问题
 
 ### Phase 2：openssl
 

@@ -6,7 +6,10 @@ $IsWin = $IsWindows -or ("$env:OS" -eq 'Windows_NT')
 
 echo "cflags=${cflags}"
 
-if($cflags) { $cflags = Invoke-Expression -Command "echo $cflags" }
+# split the flags into an argument array (empty result = no extra flags); the old
+# Invoke-Expression did the same job but a comma inside a flag ('-Wa,--noexecstack')
+# is a parse error there, which made the whole string a single argument
+$cflags = ("$cflags".Trim() -split '\s+') | Where-Object { $_ }
 
 if($cc.EndsWith('cl.exe')) {
     # vs2019+ support: 

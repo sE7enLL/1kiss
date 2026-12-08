@@ -368,3 +368,6 @@ fat_tmp
 
 1k/llvm.sh
 llvm.sh
+
+# Local agent workspace metadata
+/.workbuddy/

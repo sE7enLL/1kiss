@@ -3,5 +3,5 @@ repo: https://github.com/luajit/luajit.git
 tag_prefix: v
 tag_dot2ul: false
 cb_tool: custom
-targets: win32,linux,android,osx,ios,tvos
+targets: win32,linux,android,osx,ios,tvos,ohos
 $options: ''

@@ -34,10 +34,13 @@ DISTF_MAC=16
 DISTF_IOS=32
 DISTF_TVOS=64
 DISTF_WASM=128
+DISTF_OHOS=256
 DISTF_APPL=$(($DISTF_MAC|$DISTF_IOS|$DISTF_TVOS))
 DISTF_NO_INC=1024
-DISTF_NO_WINRT=$(($DISTF_WIN32|$DISTF_LINUX|$DISTF_ANDROID|$DISTF_APPL))
-DISTF_NATIVES=$(($DISTF_WINALL|$DISTF_LINUX|$DISTF_ANDROID|$DISTF_APPL))
+# luajit must have its ohos build in place before dist: the cp below fails
+# loudly if install_ohos_arm64/luajit is missing (no silent skip)
+DISTF_NO_WINRT=$(($DISTF_WIN32|$DISTF_LINUX|$DISTF_ANDROID|$DISTF_APPL|$DISTF_OHOS))
+DISTF_NATIVES=$(($DISTF_WINALL|$DISTF_LINUX|$DISTF_ANDROID|$DISTF_APPL|$DISTF_OHOS))
 DISTF_ALL=$(($DISTF_NATIVES|$DISTF_WASM))
 
 function parse_yaml {
@@ -97,6 +100,7 @@ function dist_lib {
             mkdir -p ${DIST_DIR}/include/android-arm64/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/android-x86/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/android-x64/${INC_DIR}
+            mkdir -p ${DIST_DIR}/include/ohos-arm64/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/wasm/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/wasm64/${INC_DIR}
         elif [ "$CONF_TEMPLATE" = "config_ab.h.in" ] ; then
@@ -141,6 +145,7 @@ function dist_lib {
                 cp install_android_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/android-arm64/${INC_DIR}
                 cp install_android_x86/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/android-x86/${INC_DIR}
                 cp install_android_x64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/android-x64/${INC_DIR}
+                cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/ohos-arm64/${INC_DIR}
                 try_copy_file install_wasm/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/wasm/${INC_DIR}
                 try_copy_file install_wasm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/wasm64/${INC_DIR}
 
@@ -195,6 +200,13 @@ function dist_lib {
         cp install_android_arm64/${LIB_NAME}/lib/*.a ${DIST_DIR}/lib/android/arm64-v8a/
         cp install_android_x86/${LIB_NAME}/lib/*.a ${DIST_DIR}/lib/android/x86/
         cp install_android_x64/${LIB_NAME}/lib/*.a ${DIST_DIR}/lib/android/x86_64/
+    fi
+
+    if [ $(($DIST_FLAGS & $DISTF_OHOS)) != 0 ]; then
+        mkdir -p ${DIST_DIR}/lib/ohos/arm64-v8a
+        # fail the whole dist run here: a sourced dist1.sh would otherwise
+        # swallow a cp error and still return 0 from create_xcfraemwork
+        cp install_ohos_arm64/${LIB_NAME}/lib/*.a ${DIST_DIR}/lib/ohos/arm64-v8a/ || exit 1
     fi
 
     if [ $(($DIST_FLAGS & $DISTF_WASM)) != 0 ] ; then

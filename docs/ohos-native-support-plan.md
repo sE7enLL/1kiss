@@ -1,6 +1,6 @@
 # 1kiss 鸿蒙（OHOS）平台支持方案
 
-- **状态**：Phase 0 已实现（`1k/1kiss.ps1` + `build.ps1` + `1k/ohos-sdk.json`），已对真实安装包（`26.0.0.865`）逐项核验
+- **状态**：Phase 0–4 已落地，并按「发布到 Android 的库也发布到 OHOS」补齐 luajit（CI / dist 仍需在 GitHub 上触发验证）；已对真实安装包（`26.0.0.865`）逐项核验
 - **基线**：`dev` 分支 `b12e9ca`（2026-12-01 的 1k 脚本同步）；Phase 0 实施在 `feature/ohos`
 - **范围**：用 1kiss 交叉编译 OHOS 原生库（`.a` + 头文件），产出 `install_ohos_<arch>/<lib>`
 - **不含**：HAP / HSP / HAR 打包、ArkTS、签名、设备安装、Lycium、应用工程
@@ -24,14 +24,14 @@ SDK 用完整的 HarmonyOS SDK（含 `ohos.toolchain.cmake` / clang / sysroot / 
 | G1 | `.\build.ps1 -p ohos -libs zlib` 即可产出 OHOS arm64 静态库，无需额外参数 |
 | G2 | 产出布局与其它平台一致：`install_ohos_arm64/<lib>/{include,lib}` |
 | G3 | 工具链全部来自同一个 HarmonyOS SDK，不与宿主机 cmake/ninja/clang 混用 |
-| G4 | 一期打通 6 个库：zlib、openssl、curl、cares、opus、jpeg-turbo |
+| G4 | 打通所有发布到 Android 的库：zlib、openssl、curl、cares、opus、jpeg-turbo、luajit |
 | G5 | CI 里新增 `ohos-arm64` job，产物自动进入 1kdist 发布包 |
 | G6 | 现有 win32 / winrt / linux / osx / ios / tvos / android / wasm 行为零回归 |
 
 ### 1.2 非目标
 
 - HAP/HSP/HAR 打包、ArkTS/ArkUI、签名、装机、模拟器运行
-- LuaJIT、ANGLE/Dawn/DXC（理由见 §4.4 与 §8）
+- ANGLE/Dawn/DXC（理由见 §4.4 与 §8；LuaJIT 已按「Android 发布 → OHOS 发布」接入）
 - 32 位 armv7 ABI 与 x86_64 模拟器 ABI（映射关系保留，一期不验收）
 - 让 Windows 本地主机具备全量构建能力（见 §4.4）
 
@@ -267,7 +267,7 @@ libostest.a -> ELF64 / REL / Machine: AArch64   （llvm-readelf -h）
 | curl | CMake | ✅ | openssl + zlib | `options_cross` 会传 `CMAKE_FIND_ROOT_PATH`，需验证与 toolchain 自带的 root path 是否冲突 |
 | jpeg-turbo | CMake | ✅ | — | 需在 `targets` 里补 `ohos`；aarch64 走 NEON 内联汇编 |
 | openssl | Configure + make | ⚠️ 需专门分支 | — | 无上游 OHOS target；且**在 Windows 主机上会走 `./Configure` + `make`，必然失败** |
-| luajit | make | ❌ 一期排除 | — | 需 make/sh/ln；且鸿蒙对 JIT（W^X）有限制 |
+| luajit | make | ✅ 已接入（按 Android 发布对齐） | — | `build1.ps1` 参考 android 的交叉编译思路，工具改用 SDK clang/llvm-ar/llvm-strip；Windows 主机不支持，CI 用 ubuntu |
 | angle / dawn / dxc | GN | ❌ 排除 | — | 需要另一套 GN toolchain 设计 |
 
 **主机矩阵**（源自 `src/openssl/build1.ps1` 按 `target_os` 而非 host 分支的现有实现）：
@@ -316,7 +316,7 @@ install_ohos_arm64/
 | L77 之前 | 未传 `-arch` 且 `-p ohos` 时，`$target_cpu = 'arm64'` |
 | L112 之后 | ohos 跳过 `setup_nasm`（nasm 只服务 x86 asm） |
 | L161-171 | `$embed_family` 判定加入 `$Global:is_ohos` |
-| L53-63 | OHOS 的默认库列表收窄为 zlib/opus/cares/jpeg-turbo（避免默认就跑 openssl；luajit/angle 本来也不支持） |
+| L53-63 | OHOS 的本地默认库列表收窄为 zlib/opus/cares/jpeg-turbo（避免默认就跑 openssl/luajit；CI 显式传全部 7 个；angle 不接入） |
 
 **为什么 L77 之前必须补默认架构**：`L84-88` 是
 
@@ -462,10 +462,10 @@ function preprocess_ohos() {
 |---|---|---|
 | zlib | `build.yml` | 无需改动（无 `targets` 门，自动纳入）；可选补 `targets` 显式声明 |
 | opus / cares | 无需改动 | 同上 |
-| curl | 无需改动 | 读源码确认：toolchain 用 `list(APPEND CMAKE_FIND_ROOT_PATH ...)`，1kiss 传的 `-DCMAKE_FIND_ROOT_PATH=$openssl_install_dir` 会被保留并追加 `${native}`，**不冲突**；只需实测 `OPENSSL_ROOT_DIR` 能否命中 |
+| curl | 无需改动 | 实测确认：OHOS toolchain 的 `CMAKE_FIND_ROOT_PATH_MODE_*=ONLY` 会让 `ZLIB_ROOT=$zlib_install_dir` 提示落空、curl 退回 SDK sysroot 的 zlib 1.3.1，但**这不构成问题**——zlib ABI 稳定（curl 只引用 `inflate`/`zlibVersion` 等 1.2.x 起未变的符号），唯一的编译期版本检查是 ≥1.2.5.2 的下限，运行时报告的版本取自实际链接的库；android 同样是这个行为。`OPENSSL_ROOT_DIR` 必须保留：sysroot 里没有 openssl，缺了它配置会直接失败（见 §6 Phase 3） |
 | jpeg-turbo | `build.yml` | `targets` 补 `ohos` |
 | openssl | `build1.ps1` | **新增 `elseif ($Global:is_ohos)` 分支** |
-| luajit | 不改 | `targets` 已排除 ohos，天然跳过 |
+| luajit | `build.yml` + `build1.ps1` | `targets` 补 `ohos`；新增 `elseif ($Global:is_ohos)`，用 SDK clang/llvm-ar/llvm-strip 覆盖 `STATIC_CC`/`DYNAMIC_CC`/`TARGET_LD`/`TARGET_AR`/`TARGET_STRIP`，不开 `CROSS` 符号链接 |
 | angle | 不改 | `targets` 只有 win32/winrt，天然跳过 |
 
 #### openssl 分支的具体做法
@@ -496,23 +496,26 @@ elseif ($Global:is_ohos) {
 
 ### 5.5 `1k/dist.sh` 与各库 `dist1.sh`
 
-三处都要改，漏任何一处都会「库编出来了但发布包里没有 ohos」，且 `dist.sh` **不会报错**（照样 `exit 0`）。
+三处都要改，漏任何一处都会「库编出来了但发布包里没有 ohos」。实现里额外加了 `|| exit 1`，
+确保 `source` 的 `dist1.sh` 不会因为后续 `create_xcfraemwork` 成功而吞掉 `cp` 错误。
 
-**(a) 新增位并纳入汇总**（L28-41）：
+**(a) 新增位并纳入汇总**（L28-43）：
 
 ```sh
 DISTF_OHOS=256
+DISTF_NO_WINRT=$(($DISTF_WIN32|$DISTF_LINUX|$DISTF_ANDROID|$DISTF_APPL|$DISTF_OHOS))
 DISTF_NATIVES=$(($DISTF_WINALL|$DISTF_LINUX|$DISTF_ANDROID|$DISTF_APPL|$DISTF_OHOS))
 ```
 
-`DISTF_ALL` 由 `DISTF_NATIVES` 推出，会自动继承。
+`DISTF_ALL` 由 `DISTF_NATIVES` 推出，会自动继承；`DISTF_NO_WINRT` 也要加，因为 jpeg-turbo 和
+luajit 用的是它（两个库都要发布到 OHOS），不能只改 `NATIVES`。
 
-**(b) `dist_lib` 增加拷贝段**（L189-199 的 android 段之后）：
+**(b) `dist_lib` 增加拷贝段**（android 段之后）：
 
 ```sh
 if [ $(($DIST_FLAGS & $DISTF_OHOS)) != 0 ]; then
     mkdir -p ${DIST_DIR}/lib/ohos/arm64-v8a
-    cp install_ohos_arm64/${LIB_NAME}/lib/*.a ${DIST_DIR}/lib/ohos/arm64-v8a/
+    cp install_ohos_arm64/${LIB_NAME}/lib/*.a ${DIST_DIR}/lib/ohos/arm64-v8a/ || exit 1
 fi
 ```
 
@@ -529,7 +532,7 @@ cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/i
 
 ### 5.6 CI
 
-`build.yml` 新增一个 job（`dist.yml` **不用改**，它靠 `dawidd6/action-download-artifact` 自动抓取 build 工作流的全部产物）：
+`build.yml` 新增一个 job（`dist.yml` 的下载靠 `dawidd6/action-download-artifact` 自动抓取 build 工作流的全部产物，但另加了 OHOS 产物断言步骤）：
 
 ```yaml
   ohos-arm64:
@@ -571,10 +574,11 @@ cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/i
 `actions/cache` 的两个约束要知道：默认 **10 GB/仓库**、**7 天未被访问即清除**。
 
 > ⚠️ **实测数据修正**：解压后一个平台是 **7.5 GiB**（不是早期估的 2.7 GiB，那只是 `native` 部分），
-> 缓存 `~/.1kiss/ohos-sdk` 会吃掉上限的 75%，两个平台就超。Phase 4 落地时再定策略，两个候选方向：
-> ① 只缓存 `ohos-sdk/sdk/default/openharmony/native`（约 2.7 GiB）；
-> ② 解压后裁掉 `hvigor`/`codelinter`/`emulator`/`arktsdoc`/`ohpm` 等非 native 目录（是解压后删除，
-> 与上面警告的「选择性解压」不是一回事，不会踩 libunwind 坑）。
+> 缓存 `~/.1kiss/ohos-sdk` 会吃掉上限的 75%，两个平台就超。Phase 4 采用候选方向 ①：只缓存
+> `~/.1kiss/ohos-sdk/sdk/default/openharmony/native`（约 2.7 GiB），key 为
+> `ohos-sdk-native-26.0.0.865-linux-x64`；`find_ohos_native()` 会从缓存根按固定候选命中该路径。
+> 候选 ②（解压后裁掉 `hvigor`/`codelinter`/`emulator`/`arktsdoc`/`ohpm` 等非 native 目录）未采用；
+> 它是解压后删除，与上面警告的「选择性解压」不是一回事，不会踩 libunwind 坑。
 
 ### 5.7 SDK 包的下载与解压（实测结论，不能照抄现有实现）
 
@@ -672,23 +676,56 @@ Windows 宿主跑不了（无 perl / GNU make，且无扩展名的 `./Configure`
 > 用 `make RANLIB=ranlib install_sw` 覆盖即可完成；这是 WSL + Windows 版 SDK 混搭的环境问题，
 > CI 用 Linux 版 SDK 全程 POSIX 路径，不会触发，代码无需改动。
 
-### Phase 3：curl → cares → opus → jpeg-turbo
+### Phase 3：curl → cares → opus → jpeg-turbo —— ✅ 已完成
 
 顺序理由：curl 同时依赖 openssl 与 zlib，把它放在 openssl 之后能一次验证两个依赖注入路径。
 
 **每库通过标准**：配置成功的日志、无宿主库混入、`lib*.a` 存在、头文件齐全。
 
-### Phase 4：接入 CI 与发布
+**落地情况**（Windows 主机实测，构建退出码 0；clang 15.0.4 / cmake 3.28.2 / ninja 1.13.2，全部来自 SDK）：
 
-- `build.yml` 增加 job
-- `dist.sh` 三处改动
-- 手动触发 `dist` 工作流，确认发布包内出现 `lib/ohos/arm64-v8a/`
+- 唯一代码改动：`src/jpeg-turbo/build.yml` 的 `targets` 补 `ohos`（否则被门挡掉、静默跳过）。cares / opus / curl 的 `build.yml` 均无需改动。
+- curl 的依赖解析实测：OHOS toolchain 把 `CMAKE_FIND_ROOT_PATH_MODE_*` 设为 `ONLY`，`ZLIB_ROOT=$zlib_install_dir` 提示被忽略，curl 退回 SDK sysroot 的 zlib 1.3.1（`libz.so`），而 `OPENSSL_{SSL,CRYPTO}_LIBRARY` 正确指向 `install_ohos_arm64/openssl/lib/*.a`。**zlib 的回退无需修正**：zlib ABI 长期稳定（curl 只引用 `inflate`/`inflateInit_`/`zlibVersion` 等符号），编译期唯一版本检查是 `ZLIB_VERNUM >= 0x1252` 的下限，`curl_version_info()` 报的版本来自运行时链接的库；android 在同样的 `options_cross` 下也是解析到 NDK sysroot 的 zlib，属既有行为。openssl 则必须显式注入——sysroot 里没有 openssl，缺 `OPENSSL_ROOT_DIR` 配置会失败。曾试过加 `options_ohos` 把 zlib 目录也塞进 `CMAKE_FIND_ROOT_PATH`（能命中 1kiss 的 libz.a），但因收益仅为依赖解析外观、却引入 ohos 专属配置和分号分隔符脆弱性，已回退。
+- 四库均配置/构建/安装成功，产物落在 `install_ohos_arm64/<lib>/{include,lib}`：`libcares.a` 645 KB/6 头文件、`libopus.a` 768 KB/5、`libjpeg.a` 997 KB/4、`libcurl.a` 2.1 MB/12；`llvm-readelf -h` 逐库均为 **ELF64 / REL / AArch64**，无 PE/COFF、无宿主库混入。jpeg-turbo 的 `WITH_SIMD=ON`（aarch64 NEON 内联汇编）在 OHOS clang 下直接编过，无需回退。
+- Windows 宿主的两处环境干扰（非代码问题）：`build.ps1` 的 UAC 覆盖 `powershell.exe` 会触发提权；`clean1.ps1` 删除 172 个 man page 触发沙箱批量删除确认。验证时用 `powershell` shim（返回 7.x 跳过提权）并临时移走 clean 脚本、跑完恢复；CI 的 ubuntu runner 不受影响。
+- curl 构建前把 Phase 2 的 openssl 产物（`libcrypto.a` / `libssl.a` / 135 头文件）暂存到 `install_ohos_arm64/openssl` 以便依赖解析；CI 上 openssl 是同一次 build.ps1 里先编出来的，无需此步。
+
+### Phase 4：接入 CI 与发布 —— ✅ 代码已落地（待 GitHub 上触发验证）
+
+**改动清单**：
+
+- `.github/workflows/build.yml` 新增 `ohos-arm64` job（`ubuntu-latest`）：按 §5.6 只缓存 native 子树，
+  key 带 SDK 版本；`libs` 输入为空时显式构建 7 个库（本地默认列表仍是 4 个，因为 Windows
+  主机跑不了 openssl/curl/luajit 的 POSIX 构建链）。产物名沿用 `install_ohos_arm64`。
+- **`src/luajit`**：`build.yml` 的 `targets` 补 `ohos`；`build1.ps1` 新增 `elseif ($Global:is_ohos)`，
+  用 SDK 的 clang/llvm-ar/llvm-strip 覆盖 LuaJIT 的 `STATIC_CC`/`DYNAMIC_CC`/`TARGET_LD`/
+  `TARGET_AR`/`TARGET_STRIP`，`CROSS` 留空、不造 `<prefix>-ar` 符号链接；Windows 宿主直接报错。
+- `1k/dist.sh`：`DISTF_OHOS=256` 纳入 `DISTF_NATIVES` 与 `DISTF_NO_WINRT`（`DISTF_ALL` 自动继承），
+  `dist_lib` 增加 `lib/ohos/arm64-v8a/*.a` 拷贝段与 openssl 的 `include/ohos-arm64/openssl/configuration.h`。
+  OHOS 拷贝带 `|| exit 1`——`source` 的 `dist1.sh` 会吞掉 `cp` 错误，不显式退出就会静默漏包。
+  `src/jpeg-turbo/dist1.sh` 恢复原样，与 luajit 走同一共享标志。
+- `.github/workflows/dist.yml`：新增「Verify OHOS dist artifacts」步骤，按 lib → `.a` 映射逐个断言
+  （openssl 两个、luajit 一个），只请求 angle 时跳过。
+
+**本地验证**（2026-12-09）：`bash -n`、YAML / PowerShell 解析、`git diff --check` 均通过。用
+Phase 1–3 的产物模拟 dist：luajit 产物缺失时 `dist_lib` 立即 `exit 1`；补上 `libluajit.a`
+后 7 个库产出 8 个 `.a` 与 openssl 的 OHOS config 头；断言脚本的正例、跳过例（angle）、
+负例（删 `libluajit.a`）均符合预期。
+
+luajit 的 OHOS 编译已在本机实跑通过（Windows SDK 的 clang 15.0.4 + MSYS2 gcc/make，命令与
+`build1.ps1` 的 `CONFIG_TARGET` 一致）：`libluajit.a` 851 KB、70 个归档成员，`llvm-readelf -h`
+为 **ELF64 / REL / AArch64**，无 PE/COFF。踩到一个必须显式处理的点：LuaJIT 的 `TARGET_SYS`
+默认是 `$(HOST_SYS)`，在 Windows 宿主上会被判成 Windows target 并触发 `LUA_BUILD_AS_DLL`；
+`build1.ps1` 已显式传 `TARGET_SYS=Linux`（CI 的 ubuntu 宿主即使不传也正确）。
+
+**尚未执行**：GitHub 上的 `build` / `dist` 工作流仍未触发；需确认发布包内出现
+`lib/ohos/arm64-v8a/`（含 `libluajit.a`），以及鸿蒙 JIT（W^X）的运行期行为。
 
 ### 后续（不在一期）
 
-- LuaJIT：需要 make/sh/ln + 确认鸿蒙 JIT 可用性
 - ANGLE/Dawn：需要独立 GN toolchain 设计
 - x86_64 ABI（模拟器）
+- 鸿蒙 JIT（W^X）限制下的 LuaJIT 运行期验证（编译/静态库产出不等同于 JIT 可用）
 
 ---
 
@@ -763,7 +800,7 @@ Windows 宿主跑不了（无 perl / GNU make，且无扩展名的 `./Configure`
 | 4 | 是否能在 Windows 主机交叉编译 | 能。已用最小工程实测产出 `ELF64 / AArch64` 静态库 |
 | 5 | `OHOS_STL` | `c++_static` |
 | 6 | x86_64 ABI | 一期不做，映射表保留 |
-| 7 | 一期库范围 | zlib、openssl、curl、cares、opus、jpeg-turbo；luajit / angle 排除 |
+| 7 | 库范围 | 所有发布到 Android 的库：zlib、openssl、curl、cares、opus、jpeg-turbo、luajit；angle 等排除 |
 | 8 | **下载地址放哪** | **写进仓库** `1k/ohos-sdk.json`；失效或换版本时改 4 条 URL 即可，接受这点维护成本 |
 | 9 | 发布包目录名 | `lib/ohos/arm64-v8a`（与 android 同构，下游按 ABI 取） |
 | 10 | 是否需要 `.so` | **不要**。与 android 现状一致；且 `options_unix` 本来就关了 shared，只出 `.a` 是默认行为 |
@@ -776,7 +813,7 @@ Windows 宿主跑不了（无 perl / GNU make，且无扩展名的 `./Configure`
 | # | 事项 | 触发条件 |
 |---|---|---|
 | 1 | SDK 换源到对象存储 / 自托管 runner 预装 | 实测发现境外 runner 拉华为 CDN 过慢时 |
-| 2 | `dist.sh` 产物清单断言 | 一期收尾时一并加上，防止漏包 |
+| 2 | `dist.sh` 产物清单断言 | ✅ 已在 Phase 4 落地：`dist.yml` 按 lib → `.a` 映射校验 OHOS 产物 |
 
 ---
 

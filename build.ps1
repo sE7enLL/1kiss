@@ -59,7 +59,8 @@ function Expand-BuildOptions([string]$text) {
 if (!$libs) {
     if ($target_os -eq 'ohos') {
         # openssl needs a dedicated Configure branch and curl depends on it;
-        # luajit/angle are out of scope for ohos, so don't run them by default
+        # luajit needs make/sh on a POSIX host; angle is out of scope.
+        # CI passes all seven explicitly, the local default stays at four.
         $libs = @(
             'zlib'
             'opus'

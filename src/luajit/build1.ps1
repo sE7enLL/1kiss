@@ -42,6 +42,38 @@ else {
         }
         $CONFIG_TARGET = @("HOST_CC=$HOST_CC", "CROSS=$NDKCROSS", "STATIC_CC=$NDKCC", "DYNAMIC_CC=$NDKCC -fPIC", "TARGET_LD=$NDKCC")
     }
+    elseif ($Global:is_ohos) {
+        # Same idea as the android branch (cross-compile a static lib with a
+        # host-built minilua/buildvm), but the tools come from the OHOS SDK.
+        # Override LuaJIT's derived TARGET_* variables directly instead of
+        # creating <prefix>-ar/<prefix>-strip symlinks like the NDK flow.
+        if ($HOST_OS_INT -eq $HOST_WIN) {
+            throw "Can't build luajit for ohos on a windows host machine (make/sh required)"
+        }
+
+        $native = $Global:OHOS_SDK_NATIVE
+        if (!$native) { throw "luajit: OHOS_SDK_NATIVE is not set, run setup_ohos_sdk first" }
+
+        $ohos_arch = @{'arm64' = 'aarch64'; 'armv7' = 'arm'; 'x64' = 'x86_64' }[$target_cpu]
+        if (!$ohos_arch) { throw "luajit: unsupported ohos arch: $target_cpu" }
+
+        $triple = "$ohos_arch-linux-ohos"
+        $cc = "$native/llvm/bin/clang --target=$triple --sysroot=$native/sysroot"
+        $ar = "$native/llvm/bin/llvm-ar"
+        $strip = "$native/llvm/bin/llvm-strip"
+
+        # CROSS stays empty: STATIC_CC/DYNAMIC_CC/TARGET_LD are the target
+        # compiler, and TARGET_AR/TARGET_STRIP are given as full paths.
+        $CONFIG_TARGET = @(
+            "HOST_CC=gcc"
+            "TARGET_SYS=Linux"
+            "STATIC_CC=$cc"
+            "DYNAMIC_CC=$cc -fPIC"
+            "TARGET_LD=$cc"
+            "TARGET_AR=$ar rcus"
+            "TARGET_STRIP=$strip"
+        )
+    }
     elseif ($is_darwin_family) {
         if ($Global:is_mac) {
             $env:MACOSX_DEPLOYMENT_TARGET = $Global:target_minsdk

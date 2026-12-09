@@ -291,6 +291,46 @@ jobs:
           path: ./${{ env.install_path }}/**
           name: ${{ env.install_path }}
 
+  ohos-arm64:
+    # The type of runner that the job will run on
+    runs-on: ubuntu-latest
+
+    env:
+      BUILD_ARCH: arm64
+
+    # Steps represent a sequence of tasks that will be executed as part of the job
+    steps:
+      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
+      - uses: actions/checkout@v7
+
+      # The fully unpacked SDK is ~7.5 GiB (75% of the 10 GB/repo cache limit),
+      # but setup_ohos_sdk() only needs the native subtree (~2.7 GiB) and finds
+      # it at this path through the ohos-sdk cache root. Version is in the key:
+      # bumping 1k/ohos-sdk.json must bump this key too.
+      - name: Restore OHOS SDK
+        uses: actions/cache@v4
+        with:
+          path: ~/.1kiss/ohos-sdk/sdk/default/openharmony/native
+          key: ohos-sdk-native-26.0.0.865-linux-x64
+
+      - name: Build
+        shell: pwsh
+        run: |
+          if ('${{ github.event.inputs.libs }}' -eq '') {
+            # dist.sh releases all seven libs; build.ps1 local default is only
+            # four because windows hosts cannot run openssl's Configure/make
+            # or luajit's make/sh.
+            ./build.ps1 -p ohos -a $env:BUILD_ARCH -libs 'zlib,openssl,curl,cares,opus,jpeg-turbo,luajit'
+          } else {
+            ./build.ps1 -p ohos -a $env:BUILD_ARCH -libs '${{ github.event.inputs.libs }}'
+          }
+
+      - name: Upload
+        uses: actions/upload-artifact@v6
+        with:
+          path: ./${{ env.install_path }}/**
+          name: ${{ env.install_path }}
+
   win32:
     # The type of runner that the job will run on
     runs-on: windows-latest

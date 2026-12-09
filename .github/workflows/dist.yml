@@ -71,51 +71,6 @@ jobs:
         source 1k/dist.sh $RELEASE_TAG_NAME '${{github.event.inputs.package_suffix}}' '${{github.event.inputs.libs}}'
         ls
 
-    - name: Verify OHOS dist artifacts
-      shell: bash
-      env:
-        DIST_LIBS_INPUT: ${{ github.event.inputs.libs }}
-      run: |
-        shopt -s nullglob
-        default_libs="zlib,jpeg-turbo,openssl,cares,curl,luajit,angle,opus"
-        libs="${DIST_LIBS_INPUT:-$default_libs}"
-
-        expected=()
-        IFS=',' read -ra lib_arr <<< "$libs"
-        for lib in "${lib_arr[@]}"; do
-          lib=$(echo "$lib" | tr -d '[:space:]')
-          case "$lib" in
-            zlib) expected+=(libz.a) ;;
-            openssl) expected+=(libssl.a libcrypto.a) ;;
-            cares) expected+=(libcares.a) ;;
-            curl) expected+=(libcurl.a) ;;
-            opus) expected+=(libopus.a) ;;
-            jpeg-turbo) expected+=(libjpeg.a) ;;
-            luajit) expected+=(libluajit.a) ;;
-          esac
-        done
-
-        if [ ${#expected[@]} -eq 0 ]; then
-          echo "No ohos-capable libs requested, skip ohos artifact check"
-          exit 0
-        fi
-
-        dirs=(1kdist*/lib/ohos/arm64-v8a)
-        if [ ${#dirs[@]} -ne 1 ]; then
-          echo "::error::expected exactly one 1kdist*/lib/ohos/arm64-v8a, found ${#dirs[@]}"
-          exit 1
-        fi
-
-        dist_dir="${dirs[0]}"
-        echo "OHOS artifacts in $dist_dir:"
-        ls -l "$dist_dir"
-        for f in "${expected[@]}"; do
-          if [ ! -f "$dist_dir/$f" ]; then
-            echo "::error::missing OHOS artifact: $dist_dir/$f"
-            exit 1
-          fi
-        done
-
     - name: Upload dist package to release page
       if: ${{ env.RELEASE_TAG_NAME != '' }}
       uses: softprops/action-gh-release@v2

@@ -80,12 +80,15 @@ function dist_lib {
         mkdir -p ${DIST_DIR}/include
 
         # mkdir for platform spec config header file
+        # winrt/tvos/wasm are not built by CI any more, their dirs and headers
+        # are commented out here and in the copy block below: uncomment both to
+        # publish those platforms again
         if [ "$CONF_TEMPLATE" = "config.h.in" ] ; then
             mkdir -p ${DIST_DIR}/include/win-x86/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/win-x64/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/win-arm64/${INC_DIR}
-            mkdir -p ${DIST_DIR}/include/winrt-x64/${INC_DIR}
-            mkdir -p ${DIST_DIR}/include/winrt-arm64/${INC_DIR}
+            #mkdir -p ${DIST_DIR}/include/winrt-x64/${INC_DIR}
+            #mkdir -p ${DIST_DIR}/include/winrt-arm64/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/linux-x64/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/linux-arm64/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/mac/${INC_DIR}
@@ -93,16 +96,16 @@ function dist_lib {
             mkdir -p ${DIST_DIR}/include/ios-arm64-sim/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/ios-x64/${INC_DIR}
             # Note: tvos can share ios configuration safety for openssl
-            mkdir -p ${DIST_DIR}/include/tvos-arm64/${INC_DIR}
-            mkdir -p ${DIST_DIR}/include/tvos-arm64-sim/${INC_DIR}
-            mkdir -p ${DIST_DIR}/include/tvos-x64/${INC_DIR}
+            #mkdir -p ${DIST_DIR}/include/tvos-arm64/${INC_DIR}
+            #mkdir -p ${DIST_DIR}/include/tvos-arm64-sim/${INC_DIR}
+            #mkdir -p ${DIST_DIR}/include/tvos-x64/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/android-armv7/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/android-arm64/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/android-x86/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/android-x64/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/ohos-arm64/${INC_DIR}
-            mkdir -p ${DIST_DIR}/include/wasm/${INC_DIR}
-            mkdir -p ${DIST_DIR}/include/wasm64/${INC_DIR}
+            #mkdir -p ${DIST_DIR}/include/wasm/${INC_DIR}
+            #mkdir -p ${DIST_DIR}/include/wasm64/${INC_DIR}
         elif [ "$CONF_TEMPLATE" = "config_ab.h.in" ] ; then
             mkdir -p ${DIST_DIR}/include/win32/${INC_DIR}
             mkdir -p ${DIST_DIR}/include/unix/${INC_DIR}
@@ -130,24 +133,24 @@ function dist_lib {
                 cp install_win32_x86/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/win-x86/${INC_DIR}
                 cp install_win32_x64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/win-x64/${INC_DIR}
                 cp install_win32_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/win-arm64/${INC_DIR}
-                cp install_winrt_x64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/winrt-x64/${INC_DIR}
-                cp install_winrt_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/winrt-arm64/${INC_DIR}
+                #cp install_winrt_x64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/winrt-x64/${INC_DIR}
+                #cp install_winrt_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/winrt-arm64/${INC_DIR}
                 cp install_linux_x64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/linux-x64/${INC_DIR}
                 cp install_linux_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/linux-arm64/${INC_DIR}
                 cp install_osx_x64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/mac/${INC_DIR}
                 cp install_ios_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/ios-arm64/${INC_DIR}
                 cp install_ios_arm64_sim/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/ios-arm64-sim/${INC_DIR}
                 cp install_ios_x64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/ios-x64/${INC_DIR}
-                cp install_tvos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/tvos-arm64/${INC_DIR}
-                cp install_tvos_arm64_sim/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/tvos-arm64-sim/${INC_DIR}
-                cp install_tvos_x64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/tvos-x64/${INC_DIR}
+                #cp install_tvos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/tvos-arm64/${INC_DIR}
+                #cp install_tvos_arm64_sim/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/tvos-arm64-sim/${INC_DIR}
+                #cp install_tvos_x64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/tvos-x64/${INC_DIR}
                 cp install_android_armv7/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/android-armv7/${INC_DIR}
                 cp install_android_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/android-arm64/${INC_DIR}
                 cp install_android_x86/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/android-x86/${INC_DIR}
                 cp install_android_x64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/android-x64/${INC_DIR}
                 cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/ohos-arm64/${INC_DIR}
-                try_copy_file install_wasm/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/wasm/${INC_DIR}
-                try_copy_file install_wasm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/wasm64/${INC_DIR}
+                #try_copy_file install_wasm/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/wasm/${INC_DIR}
+                #try_copy_file install_wasm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/wasm64/${INC_DIR}
 
             elif [ "$CONF_TEMPLATE" = "config_ab.h.in" ] ; then
                 cp install_win32_x86/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/include/win32/${INC_DIR}
@@ -171,15 +174,16 @@ function dist_lib {
         copy1k "install_win32_arm64/${LIB_NAME}/bin/*.dll" ${DIST_DIR}/lib/win32/arm64/
     fi
 
-    if [ $(($DIST_FLAGS & $DISTF_WINRT)) != 0 ]; then
-        mkdir -p ${DIST_DIR}/lib/winrt/x64
-        copy1k "install_winrt_x64/${LIB_NAME}/lib/*.lib" ${DIST_DIR}/lib/winrt/x64/
-        copy1k "install_winrt_x64/${LIB_NAME}/bin/*.dll" ${DIST_DIR}/lib/winrt/x64/
-
-        mkdir -p ${DIST_DIR}/lib/winrt/arm64
-        copy1k "install_winrt_arm64/${LIB_NAME}/lib/*.lib" ${DIST_DIR}/lib/winrt/arm64/
-        copy1k "install_winrt_arm64/${LIB_NAME}/bin/*.dll" ${DIST_DIR}/lib/winrt/arm64/
-    fi
+    # winrt is not built by CI any more: uncomment to publish it again
+    #if [ $(($DIST_FLAGS & $DISTF_WINRT)) != 0 ]; then
+    #    mkdir -p ${DIST_DIR}/lib/winrt/x64
+    #    copy1k "install_winrt_x64/${LIB_NAME}/lib/*.lib" ${DIST_DIR}/lib/winrt/x64/
+    #    copy1k "install_winrt_x64/${LIB_NAME}/bin/*.dll" ${DIST_DIR}/lib/winrt/x64/
+    #
+    #    mkdir -p ${DIST_DIR}/lib/winrt/arm64
+    #    copy1k "install_winrt_arm64/${LIB_NAME}/lib/*.lib" ${DIST_DIR}/lib/winrt/arm64/
+    #    copy1k "install_winrt_arm64/${LIB_NAME}/bin/*.dll" ${DIST_DIR}/lib/winrt/arm64/
+    #fi
 
     if [ $(($DIST_FLAGS & $DISTF_LINUX)) != 0 ]; then
         mkdir -p ${DIST_DIR}/lib/linux/x64
@@ -209,15 +213,16 @@ function dist_lib {
         cp install_ohos_arm64/${LIB_NAME}/lib/*.a ${DIST_DIR}/lib/ohos/arm64-v8a/ || exit 1
     fi
 
-    if [ $(($DIST_FLAGS & $DISTF_WASM)) != 0 ] ; then
-        mkdir -p ${DIST_DIR}/lib/wasm
-        copy1k "install_wasm/${LIB_NAME}/lib/*.a" ${DIST_DIR}/lib/wasm/
-        copy1k "install_wasm/${LIB_NAME}/lib/*.so" ${DIST_DIR}/lib/wasm/
-
-        mkdir -p ${DIST_DIR}/lib/wasm64
-        copy1k "install_wasm64/${LIB_NAME}/lib/*.a" ${DIST_DIR}/lib/wasm64/
-        copy1k "install_wasm64/${LIB_NAME}/lib/*.so" ${DIST_DIR}/lib/wasm64/
-    fi
+    # wasm/wasm64 are not built by CI any more: uncomment to publish them again
+    #if [ $(($DIST_FLAGS & $DISTF_WASM)) != 0 ] ; then
+    #    mkdir -p ${DIST_DIR}/lib/wasm
+    #    copy1k "install_wasm/${LIB_NAME}/lib/*.a" ${DIST_DIR}/lib/wasm/
+    #    copy1k "install_wasm/${LIB_NAME}/lib/*.so" ${DIST_DIR}/lib/wasm/
+    #
+    #    mkdir -p ${DIST_DIR}/lib/wasm64
+    #    copy1k "install_wasm64/${LIB_NAME}/lib/*.a" ${DIST_DIR}/lib/wasm64/
+    #    copy1k "install_wasm64/${LIB_NAME}/lib/*.so" ${DIST_DIR}/lib/wasm64/
+    #fi
 
     ver=
     branch=
@@ -263,14 +268,15 @@ function create_fat {
     LIB_FILE=$2
     # create fat lib for ios-sim
     mkdir -p fat_tmp/${LIB_NAME}/lib/ios_sim/
-    mkdir -p fat_tmp/${LIB_NAME}/lib/tvos_sim/
+    # tvos is not built by CI any more: uncomment to publish it again
+    #mkdir -p fat_tmp/${LIB_NAME}/lib/tvos_sim/
     mkdir -p fat_tmp/${LIB_NAME}/lib/mac/
     lipo -create install_ios_arm64_sim/${LIB_NAME}/lib/$LIB_FILE install_ios_x64/${LIB_NAME}/lib/$LIB_FILE -output fat_tmp/${LIB_NAME}/lib/ios_sim/$LIB_FILE
-    lipo -create install_tvos_arm64_sim/${LIB_NAME}/lib/$LIB_FILE install_tvos_x64/${LIB_NAME}/lib/$LIB_FILE -output fat_tmp/${LIB_NAME}/lib/tvos_sim/$LIB_FILE
+    #lipo -create install_tvos_arm64_sim/${LIB_NAME}/lib/$LIB_FILE install_tvos_x64/${LIB_NAME}/lib/$LIB_FILE -output fat_tmp/${LIB_NAME}/lib/tvos_sim/$LIB_FILE
     lipo -create install_osx_arm64/${LIB_NAME}/lib/$LIB_FILE install_osx_x64/${LIB_NAME}/lib/$LIB_FILE -output fat_tmp/${LIB_NAME}/lib/mac/$LIB_FILE
 
     lipo -info fat_tmp/${LIB_NAME}/lib/ios_sim/$LIB_FILE
-    lipo -info fat_tmp/${LIB_NAME}/lib/tvos_sim/$LIB_FILE
+    #lipo -info fat_tmp/${LIB_NAME}/lib/tvos_sim/$LIB_FILE
     lipo -info fat_tmp/${LIB_NAME}/lib/mac/$LIB_FILE
 }
 
@@ -282,13 +288,21 @@ function create_xcfraemwork {
     create_fat $LIB_NAME $LIB_FILE
 
     # create xcframework
+    # tvos slices are dropped until CI builds tvos again; the original command
+    # including them is kept commented at the end of this function
     xcodebuild -create-xcframework \
         -library install_ios_arm64/${LIB_NAME}/lib/$LIB_FILE \
         -library fat_tmp/${LIB_NAME}/lib/ios_sim/$LIB_FILE \
-        -library install_tvos_arm64/${LIB_NAME}/lib/$LIB_FILE \
-        -library fat_tmp/${LIB_NAME}/lib/tvos_sim/$LIB_FILE \
         -library fat_tmp/${LIB_NAME}/lib/mac/$LIB_FILE \
         -output ${DIST_DIR}/lib/$NAME.xcframework
+
+    #xcodebuild -create-xcframework \
+    #    -library install_ios_arm64/${LIB_NAME}/lib/$LIB_FILE \
+    #    -library fat_tmp/${LIB_NAME}/lib/ios_sim/$LIB_FILE \
+    #    -library install_tvos_arm64/${LIB_NAME}/lib/$LIB_FILE \
+    #    -library fat_tmp/${LIB_NAME}/lib/tvos_sim/$LIB_FILE \
+    #    -library fat_tmp/${LIB_NAME}/lib/mac/$LIB_FILE \
+    #    -output ${DIST_DIR}/lib/$NAME.xcframework
 }
 
 # dist libs

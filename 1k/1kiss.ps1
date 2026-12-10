@@ -19,6 +19,7 @@
 #  -xt: cross build tool, default: cmake, for android can be gradlew, can be path of cross build tool program
 #  -xc: cross build tool configure options: i.e.  -xc '-Dbuild'
 #  -xb: cross build tool build options: i.e. -xb '--config','Release'
+#       android gradle builds only: -xb '--flavor','<name>' builds assemble/bundle<Flavor><Config>
 #  -prefix: the install location for missing tools in system, default is "$HOME/.1kiss"
 #  -sdk: specific windows sdk version, i.e. -sdk '10.0.19041.0', leave empty, cmake will auto choose latest avaiable
 #  -setupOnly: this param present, only execute step: setup
@@ -2242,16 +2243,42 @@ if (!$setupOnly) {
     }
 
     # parsing build optimize flag from build_options
-    $buildOptions = [array]$options.xb
+    # strip literal quotes left by shell/argv forwarding, e.g. "'--flavor'" -> "--flavor"
+    $buildOptions = @($options.xb | ForEach-Object {
+        if ($_ -is [string]) {
+            "$($_)".Trim("'").Trim('"')
+        }
+        else {
+            $_
+        }
+    })
     $nopts = $buildOptions.Count
     $optimize_flag = $null
     if ($options.O -ne -1) {
         $optimize_flag = @('Debug', 'MinSizeRel', 'RelWithDebInfo', 'Release')[$options.O]
     }
     $evaluated_build_args = @()
+    $android_flavor = $null
     for ($i = 0; $i -lt $nopts; ++$i) {
         $optv = $buildOptions[$i]
         switch ($optv) {
+            '--flavor' {
+                if ($i + 1 -ge $nopts) {
+                    throw "1kiss: missing flavor name after --flavor"
+                }
+                if ($null -ne $android_flavor) {
+                    throw "1kiss: only one --flavor can be specified"
+                }
+                if (!$Global:is_android -or !$is_gradlew) {
+                    throw "1kiss: --flavor is only supported for android gradle builds"
+                }
+                $i++
+                $flavor_name = "$($buildOptions[$i])"
+                if ($flavor_name -notmatch '^[A-Za-z][A-Za-z0-9_]*$') {
+                    throw "1kiss: invalid flavor name '$flavor_name'"
+                }
+                $android_flavor = $flavor_name
+            }
             '--config' {
                 $optimize_flag = $buildOptions[$i++ + 1]
             }
@@ -2413,6 +2440,9 @@ if (!$setupOnly) {
             $build_tool_dir = Split-Path $build_tool -Parent
             Push-Location $build_tool_dir
             $build_task = @('assemble', 'bundle')[$options.aab]
+            if ($null -ne $android_flavor) {
+                $build_task += $android_flavor.Substring(0, 1).ToUpperInvariant() + $android_flavor.Substring(1)
+            }
             if (!$configOnly) {
                 if ($optimize_flag -eq 'Debug') {
                     & $build_tool ${build_task}Debug $CONFIG_ALL_OPTIONS | Out-Host

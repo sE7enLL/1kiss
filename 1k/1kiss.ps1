@@ -1016,7 +1016,7 @@ function setup_python3() {
 }
 
 # setup axslcc, not add to path
-# package layout: axslcc-<ver>-<os>-<arch>/axslcc (flat)
+# package layout: flat (axslcc.exe + dll at archive root)
 # expected layout: axslcc/bin/axslcc, axslcc/<license files>
 function setup_axslcc() {
     if (!$manifest['axslcc']) { return $null }
@@ -1034,7 +1034,14 @@ function setup_axslcc() {
     }
 
     $pkg_url = devtool_url 'axslcc' $requiredVer
-    fetch_pkg $pkg_url -exrep "axslcc-$requiredVer-*=axslcc"
+    fetch_pkg $pkg_url -exrep 'axslcc'
+
+    if (!$1k.isfile((Join-Path $axslcc_bin "axslcc$EXE_SUFFIX"))) {
+        $1k.mkdirs($axslcc_bin)
+        foreach ($pkg_file in @(Get-ChildItem $axslcc_root -File -Force | Where-Object { $_.Extension -in @('.exe', '.dll') })) {
+            Move-Item -LiteralPath $pkg_file.FullName -Destination $axslcc_bin -Force
+        }
+    }
 
     $axslcc_prog, $axslcc_ver = find_prog -name 'axslcc' -path $axslcc_bin -mode 'BOTH' -silent $true
     if ($axslcc_prog) {

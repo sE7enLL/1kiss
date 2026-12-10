@@ -129,10 +129,9 @@
     },
     "axslcc": {
       "artifacts": {
-        "windows-x64": "axslcc-${ver}-win-x64.zip",
-        "windows-arm64": "axslcc-${ver}-win-arm64.zip",
-        "linux-x64": "axslcc-${ver}-linux-x64.tar.gz",
-        "linux-arm64": "axslcc-${ver}-linux-arm64.tar.gz",
+        "windows-x64": "axslcc-${ver}-win64.zip",
+        "linux-x64": "axslcc-${ver}-linux.tar.gz",
+        "linux-arm64": "axslcc-${ver}-linux.tar.gz",
         "macos-x64": "axslcc-${ver}-osx-x64.tar.gz",
         "macos-arm64": "axslcc-${ver}-osx-arm64.tar.gz"
       },

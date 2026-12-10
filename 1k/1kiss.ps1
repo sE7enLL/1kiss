@@ -764,9 +764,25 @@ function download_file($url, $out) {
     Invoke-WebRequest -Uri $url -OutFile $out
 }
 
-function download_and_expand($url, $out, $dest) {
+function download_and_expand($url, $out, $dest, $size = $null, $sha256 = $null) {
 
     download_file $url $out
+
+    # Only packages with a registered size/hash are checked. Other callers keep
+    # the previous unchecked behaviour.
+    if ($size -or $sha256) {
+        $actual_size = (Get-Item $out).Length
+        if ($size -and ($actual_size -ne [long]$size)) {
+            throw "1kiss: package size mismatch`n  file: $out`n  expected: $size`n  actual: $actual_size`n  fix: delete the file and retry"
+        }
+        if ($sha256) {
+            $actual_hash = (Get-FileHash -Path $out -Algorithm SHA256).Hash.ToLower()
+            if ($actual_hash -ne "$sha256".ToLower()) {
+                throw "1kiss: package sha256 mismatch`n  file: $out`n  expected: $($sha256.ToLower())`n  actual: $actual_hash`n  fix: delete the file and retry"
+            }
+        }
+    }
+
     try {
         $1k.mkdirs($dest)
         if ($out.EndsWith('.zip')) {
@@ -804,7 +820,7 @@ function resolve_path ($path, $prefix = $null) {
     }
 }
 
-function fetch_pkg($url, $out = $null, $exrep = $null, $prefix = $null) {
+function fetch_pkg($url, $out = $null, $exrep = $null, $prefix = $null, $size = $null, $sha256 = $null) {
     if (!$out) { $out = Join-Path $download_path $(Split-Path $url.Split('?')[0] -Leaf) }
     else { $out = resolve_path $out $download_path }
 
@@ -838,10 +854,11 @@ function fetch_pkg($url, $out = $null, $exrep = $null, $prefix = $null) {
         }
     }
     else {
-        $prefix = $install_prefix
+        if (!$prefix) { $prefix = $install_prefix }
+        else { $prefix = resolve_path $prefix }
     }
 
-    download_and_expand $url $out $prefix
+    download_and_expand $url $out $prefix $size $sha256
 
     if ($pfn_rename) { &$pfn_rename }
 }
@@ -1515,126 +1532,6 @@ function find_ohos_native([string]$root) {
     return $null
 }
 
-# Download (resumable), verify (size + sha256) and unpack the registered package
-function fetch_ohos_sdk($entry, [string]$platform) {
-    $sdk_root = Join-Path $install_prefix 'ohos-sdk'
-    # same place as every other 1kiss package, the version is in the file name
-    $file_name = $entry.file
-    if (!$file_name) { $file_name = Split-Path $entry.url.Split('?')[0] -Leaf }
-    $pkg_path = Join-Path $download_path $file_name
-    $expected_size = [long]$entry.size
-
-    $need_download = $true
-    if ($1k.isfile($pkg_path)) {
-        $have_size = (Get-Item $pkg_path).Length
-        if ($expected_size -and $have_size -eq $expected_size) {
-            $need_download = $false
-            $1k.println("Using cached package: $pkg_path")
-        }
-        elseif ($have_size -gt $expected_size) {
-            Remove-Item $pkg_path -Force
-        }
-    }
-
-    if ($need_download) {
-        $1k.println("Downloading OHOS SDK ($platform) to $pkg_path ...")
-        $curl = @('curl', 'curl.exe')[$IsWin]
-        $http_code = $null
-        $downloaded = $false
-        if (info_cmd $curl) {
-            # -C - resumes a partial transfer, -w keeps the http status for the error below
-            $curl_args = @('-L', '-C', '-', '--fail', '--retry', '3', '--retry-delay', '5')
-            if ($Global:is_gh_act) { $curl_args += '-sS' }
-            $curl_args += @('-o', $pkg_path, '-w', '%{http_code}', $entry.url)
-            $http_code = & $curl @curl_args
-            $downloaded = ($LASTEXITCODE -eq 0)
-            $Global:LASTEXITCODE = 0
-        }
-        else {
-            try {
-                Invoke-WebRequest -Uri $entry.url -OutFile $pkg_path
-                $downloaded = $true
-            }
-            catch { }
-        }
-        if (!$downloaded) {
-            # never resume from a zero length file left by a failed request
-            if ($1k.isfile($pkg_path) -and (Get-Item $pkg_path).Length -eq 0) { Remove-Item $pkg_path -Force }
-            $http_msg = ''
-            if ("$http_code" -match '^\d{3}$') { $http_msg = " (HTTP $http_code)" }
-            throw @"
-1kiss: OHOS SDK 下载失败$http_msg
-  平台: $platform
-  地址: $($entry.url)
-  处理: 更新 1k/ohos-sdk.json 里该条目的 url，或设置 OHOS_SDK_ROOT 指向已解压的 SDK
-"@
-        }
-        $1k.println("Downloaded $([math]::Round((Get-Item $pkg_path).Length / 1MB, 1)) MiB")
-    }
-
-    # a wrong size fails faster than hashing 2.5GiB and catches truncated transfers
-    $actual_size = (Get-Item $pkg_path).Length
-    if ($expected_size -and ($actual_size -ne $expected_size)) {
-        throw @"
-1kiss: OHOS SDK 包大小不符
-  文件: $pkg_path
-  期望: $expected_size
-  实际: $actual_size
-  处理: 删除该文件后重试
-"@
-    }
-
-    $expected_hash = "$($entry.sha256)".ToLower()
-    $actual_hash = (Get-FileHash -Path $pkg_path -Algorithm SHA256).Hash.ToLower()
-    if ($expected_hash -and ($actual_hash -ne $expected_hash)) {
-        throw @"
-1kiss: OHOS SDK 校验失败 (sha256)
-  文件: $pkg_path
-  期望: $expected_hash
-  实际: $actual_hash
-  处理: 删除该文件后重试；若仍失败，说明 1k/ohos-sdk.json 的 sha256 与 url 不是同一个包
-"@
-    }
-
-    # bsdtar (win10 1803+/macos) reads zip and is far faster than Expand-Archive on
-    # a 100k entry archive; gnu tar (linux) cannot read zip at all
-    $1k.rmdirs($sdk_root) # never merge into a previous incomplete extraction
-    $1k.mkdirs($sdk_root)
-    $1k.println("Expanding $file_name to $sdk_root ...")
-    $expanded = $false
-    if (info_cmd 'tar') {
-        & tar -xf $pkg_path -C $sdk_root
-        $expanded = ($LASTEXITCODE -eq 0)
-        $Global:LASTEXITCODE = 0
-        if (!$expanded) { $1k.println("tar cannot expand this archive, trying unzip ...") }
-    }
-    if (!$expanded -and (info_cmd 'unzip')) {
-        & unzip -q -o $pkg_path -d $sdk_root
-        $expanded = ($LASTEXITCODE -eq 0)
-        $Global:LASTEXITCODE = 0
-    }
-    if (!$expanded -and (info_cmd '7z')) {
-        & 7z x $pkg_path "-o$sdk_root" -y 1>$null
-        $expanded = ($LASTEXITCODE -eq 0)
-        $Global:LASTEXITCODE = 0
-    }
-    if (!$expanded) {
-        Expand-Archive -Path $pkg_path -DestinationPath $sdk_root -Force
-    }
-
-    # the package keeps everything under command-line-tools/: lift it so the cache
-    # layout is ohos-sdk/sdk/default/openharmony/native, like cmake/ninja are flat
-    $clt = Join-Path $sdk_root 'command-line-tools'
-    if ($1k.isdir($clt)) {
-        Get-ChildItem -Path $clt -Force | Move-Item -Destination $sdk_root -Force
-        $1k.rmdirs($clt)
-    }
-    # the mac package also ships a __MACOSX/ sibling
-    $1k.rmdirs((Join-Path $sdk_root '__MACOSX'))
-
-    return $sdk_root
-}
-
 function setup_ohos_sdk() {
     # fail fast on an unsupported ABI: never download 2.5GiB for an arch we can't target
     $abi = $Script:ohos_abi_archs[$TARGET_CPU]
@@ -1691,7 +1588,20 @@ function setup_ohos_sdk() {
 "@
         }
 
-        $native = find_ohos_native (fetch_ohos_sdk $entry.Value $platform)
+        $1k.rmdirs($sdk_root) # never merge into a previous incomplete extraction
+        fetch_pkg $entry.Value.url -out $entry.Value.file -prefix $sdk_root -size $entry.Value.size -sha256 $entry.Value.sha256
+
+        # the package keeps everything under command-line-tools/: lift it so the
+        # cache layout is ohos-sdk/sdk/default/openharmony/native, like cmake/ninja
+        $clt = Join-Path $sdk_root 'command-line-tools'
+        if ($1k.isdir($clt)) {
+            Get-ChildItem -Path $clt -Force | Move-Item -Destination $sdk_root -Force
+            $1k.rmdirs($clt)
+        }
+        # the mac package also ships a __MACOSX/ sibling
+        $1k.rmdirs((Join-Path $sdk_root '__MACOSX'))
+
+        $native = find_ohos_native $sdk_root
         if (!$native) {
             throw @"
 1kiss: OHOS SDK 解压后未找到 native 工具链目录

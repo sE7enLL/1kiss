@@ -2010,6 +2010,11 @@ function preprocess_ohos() {
     $outputOptions += '-DOHOS_PLATFORM=OHOS'
     $outputOptions += '-DOHOS_STL=c++_static'
 
+    # Hvigor's package/sign steps spawn `java` (hap-sign-tool), and the Command
+    # Line Tools bundle ships no JBR. setup_jdk is idempotent, reuses an
+    # installed JDK, and exports JAVA_HOME/PATH for the later hvigorw call.
+    $null = setup_jdk
+
     return , $outputOptions
 }
 
@@ -2448,8 +2453,12 @@ if (!$setupOnly) {
             if ($null -ne $android_flavor) {
                 $build_task += $android_flavor.Substring(0, 1).ToUpperInvariant() + $android_flavor.Substring(1)
             }
+            # Keep in sync with OHOS get_dev_build_mode (cmdline/axmol.ps1):
+            # Debug and RelWithDebInfo are development builds (gradle Debug
+            # variant), everything else is release.
+            $is_gradle_debug = $optimize_flag -in @('Debug', 'RelWithDebInfo')
             if (!$configOnly) {
-                if ($optimize_flag -eq 'Debug') {
+                if ($is_gradle_debug) {
                     & $build_tool ${build_task}Debug $CONFIG_ALL_OPTIONS | Out-Host
                 }
                 else {
@@ -2457,7 +2466,7 @@ if (!$setupOnly) {
                 }
             }
             else {
-                if ($optimize_flag -eq 'Debug') {
+                if ($is_gradle_debug) {
                     & $build_tool ${build_task}Debug $CONFIG_ALL_OPTIONS --dry-run | Out-Host
                     & $build_tool configureCMakeDebug prepareKotlinBuildScriptModel $CONFIG_ALL_OPTIONS | Out-Host
                 }

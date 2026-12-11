@@ -2138,8 +2138,10 @@ if ($Global:is_ohos) {
 }
 
 setup_unzip
+# axslcc is a host-side tool required by AXSLCC.cmake on every target platform,
+# including ohos (shaders must be compiled to ESSL 300), so never gate it by target os.
+setup_axslcc
 if (!$Global:is_ohos) {
-    setup_axslcc
     $cmake_prog, $Script:cmake_ver = setup_cmake
 }
 

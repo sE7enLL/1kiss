@@ -2,9 +2,7 @@
   "dependencies": {
     "1kdist": {
       "sources": {
-        "origin": "https://github.com/simdsoft/1kiss/releases/download/",
-        "atomgit": "https://atomgit.com/simdsoft/1kiss/releases/download/",
-        "gitee": "https://gitee.com/simdsoft/1kiss/releases/download/"
+        "origin": "https://github.com/sE7enLL/1kiss/releases/download/"
       }
     },
     "oboe": {

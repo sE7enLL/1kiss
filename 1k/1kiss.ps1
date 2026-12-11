@@ -1512,8 +1512,6 @@ function setup_android_sdk() {
 
 # 1kiss arch -> OHOS ABI, the only place ABI names may appear (mirrors preprocess_andorid)
 $Script:ohos_abi_archs = @{ arm64 = 'arm64-v8a'; armv7 = 'armeabi-v7a'; x64 = 'x86_64' }
-# 1kiss arch -> target triple prefix of the SDK lib dirs: llvm/lib/<triple>-linux-ohos
-$Script:ohos_arch_triples = @{ arm64 = 'aarch64'; armv7 = 'arm'; x64 = 'x86_64' }
 
 # Normalize the accepted SDK layouts to the `native` dir. All of them are plain
 # roots, no directory scan: the cache below is unpacked to the same shape.
@@ -1541,12 +1539,6 @@ function find_ohos_native([string]$root) {
 }
 
 function setup_ohos_sdk() {
-    # fail fast on an unsupported ABI: never download 2.5GiB for an arch we can't target
-    $abi = $Script:ohos_abi_archs[$TARGET_CPU]
-    if (!$abi) {
-        throw "1kiss: unsupported OHOS arch: $TARGET_CPU (supported: arm64, armv7, x64)"
-    }
-
     $native = $null
     $origin = $null
 
@@ -1635,10 +1627,6 @@ function setup_ohos_sdk() {
     elseif (!(Get-ChildItem -Path $sysroot_inc -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
         $errors += "sysroot 为空: $sysroot_inc"
     }
-    # the toolchain links with an explicit -lunwind, so a missing libunwind.a
-    # fails every try_compile with `unable to find library -lunwind`
-    $libunwind = Join-Path $native "llvm/lib/$($Script:ohos_arch_triples[$TARGET_CPU])-linux-ohos/libunwind.a"
-    if (!$1k.isfile($libunwind)) { $errors += "libunwind 缺失: $libunwind" }
 
     $meta_file = Join-Path $native 'oh-uni-package.json'
     $meta = $null
@@ -1991,10 +1979,24 @@ function preprocess_ohos() {
     $outputOptions = @()
 
     # ABI names must not leak anywhere else, same single mapping point as android
-    $ohos_arch = $Script:ohos_abi_archs[$options.a]
-    if (!$ohos_arch) {
-        throw "1kiss: unsupported OHOS arch: $($options.a) (supported: arm64, armv7, x64)"
+    # -a accepts a ';' separated list like android, i.e: -a 'arm64;x64'
+    if ($options.a.GetType() -eq [object[]]) {
+        $archlist = [string[]]$options.a
     }
+    else {
+        $archlist = $options.a.Split(';')
+    }
+    for ($i = 0; $i -lt $archlist.Count; ++$i) {
+        $arch = $archlist[$i]
+        $archlist[$i] = $Script:ohos_abi_archs[$arch]
+    }
+
+    # hvigor builds the HAP in the project, hand it the ABI list the same way gradle
+    # receives -P__1K_ARCHS, i.e: arm64-v8a:x86_64
+    $env:__1K_ARCHS = $archlist -join ':'
+
+    # the local cmake configure is single arch, the first one wins
+    $ohos_arch = $archlist[0]
 
     $native = $Global:OHOS_SDK_NATIVE
     if (!$native) {

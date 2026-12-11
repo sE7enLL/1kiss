@@ -81,13 +81,13 @@ function(_1kfetch_dist package_name)
     endif()
   endif()
 
-  # set platform specific path, PLATFORM_NAME provided by user: win32,winrt,mac,ios,android,tvos,watchos,linux
+  # set platform specific path, PLATFORM_NAME provided by user: win32,winrt,mac,ios,android,tvos,watchos,linux,ohos
   if(APPLE) # since 1kiss_dist v80+, xcframework don't require platform spec sub folder
     set(_prebuilt_lib_dir "${_prebuilt_root}/lib")
   else()
     set(_prebuilt_lib_dir "${_prebuilt_root}/lib/${PLATFORM_NAME}")
 
-    if(ANDROID OR WIN32 OR LINUX)
+    if(ANDROID OR WIN32 OR LINUX OR OHOS)
       set(_prebuilt_lib_dir "${_prebuilt_lib_dir}/${ARCH_ALIAS}")
     endif()
   endif()

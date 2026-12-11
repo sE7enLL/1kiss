@@ -116,7 +116,7 @@ android 的 `$env:ANDROID_NDK_BIN` 就是这个机制，OHOS 沿用同一套。
 **地址写在仓库里**（`1k/ohos-sdk.json`），日常使用不需要传任何参数，也**不新增命令行参数**（与 android 用 `ANDROID_HOME` 的做法一致）。
 
 1. `$env:OHOS_SDK_ROOT` / `HARMONYOS_SDK_ROOT` / `DEVECO_SDK_HOME` —— 复用本机已装的 DevEco / Command Line Tools
-2. `~/.1kiss/ohos-sdk/` —— 已解压的缓存
+2. `~/.1kiss/oht/command-line-tools/` —— 已解压的缓存（保留包自带的目录层级）
 3. **登记表里该平台的 URL** → 下载 → sha256 校验 → 解压到 2
 4. 都不成立才报错，并给出修复指引
 
@@ -130,13 +130,13 @@ android 的 `$env:ANDROID_NDK_BIN` 就是这个机制，OHOS 沿用同一套。
 
 | 用户给的是 | 归一化到 |
 |---|---|
-| Command Line Tools 根 / **本机缓存** | `<root>/sdk/default/openharmony/native` |
+| Command Line Tools 根 / **本机缓存**（`~/.1kiss/oht/command-line-tools`） | `<root>/sdk/default/openharmony/native` |
 | DevEco Studio 的 `sdk` 目录 | `<root>/default/openharmony/native` |
-| `ohos-sdk` 根（含 `linux/`、`windows/`） | `<root>/<host>/native` |
+| SDK bundle 根（含 `linux/`、`windows/`） | `<root>/<host>/native` |
 | `native` 目录本身 | 原样 |
 
 归一化策略：按**固定候选列表**逐个探测 `build/cmake/ohos.toolchain.cmake`，命中即返回。
-不扫描目录，也不做向上/向下搜索——缓存解压后会自动拍平成 Command Line Tools 根的形态（见 §5.7），
+不扫描目录，也不做向上/向下搜索——缓存解压到 `oht/command-line-tools/`，本身就是 Command Line Tools 根的形态（见 §5.7），
 因此缓存与环境变量走的是同一套候选。
 
 #### 必检组件
@@ -545,8 +545,8 @@ cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/i
       - name: Restore OHOS SDK
         uses: actions/cache@v4
         with:
-          path: ~/.1kiss/ohos-sdk
-          key: ohos-sdk-26.0.0.865
+          path: ~/.1kiss/oht/command-line-tools/sdk/default/openharmony/native
+          key: ohos-sdk-native-26.0.0.865-linux-x64
 
       - name: Build
         shell: pwsh
@@ -574,9 +574,10 @@ cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/i
 `actions/cache` 的两个约束要知道：默认 **10 GB/仓库**、**7 天未被访问即清除**。
 
 > ⚠️ **实测数据修正**：解压后一个平台是 **7.5 GiB**（不是早期估的 2.7 GiB，那只是 `native` 部分），
-> 缓存 `~/.1kiss/ohos-sdk` 会吃掉上限的 75%，两个平台就超。Phase 4 采用候选方向 ①：只缓存
-> `~/.1kiss/ohos-sdk/sdk/default/openharmony/native`（约 2.7 GiB），key 为
+> 缓存 `~/.1kiss/oht/command-line-tools` 会吃掉上限的 75%，两个平台就超。Phase 4 采用候选方向 ①：只缓存
+> `~/.1kiss/oht/command-line-tools/sdk/default/openharmony/native`（约 2.7 GiB），key 为
 > `ohos-sdk-native-26.0.0.865-linux-x64`；`find_ohos_native()` 会从缓存根按固定候选命中该路径。
+> 只改 `path` 不必改 key：`actions/cache` 的 cache version 已包含 path 列表的哈希，路径不同即视为不同缓存条目。
 > 候选 ②（解压后裁掉 `hvigor`/`codelinter`/`emulator`/`arktsdoc`/`ohpm` 等非 native 目录）未采用；
 > 它是解压后删除，与上面警告的「选择性解压」不是一回事，不会踩 libunwind 坑。
 
@@ -592,7 +593,7 @@ cp install_ohos_arm64/${LIB_NAME}/include/${INC_DIR}${CONF_HEADER} ${DIST_DIR}/i
 另外几点：
 
 - **探活不能用 HEAD**。实测该 CDN 对 HEAD 返回 403，只有 `GET` + `Range` 才返回 206。实现里不再单独探活：HTTP 状态码直接从下载请求本身取（`curl … -w '%{http_code}'`）。
-- 解压后顶层目录是 `command-line-tools/`，解压完把它的**内容上移一层**（`Move-Item`，同卷是秒级重命名），缓存布局才是 `ohos-sdk/sdk/default/openharmony/native`；空壳与 **mac 包多出来的 `__MACOSX/`** 一并删除。解压前先删掉旧的 `ohos-sdk/`，避免与上次不完整解压的内容合并。
+- 解压到 `~/.1kiss/oht/`，**保留**包自带的 `command-line-tools/` 层（不再上移内容），缓存布局为 `oht/command-line-tools/sdk/default/openharmony/native`；**mac 包多出来的 `__MACOSX/`** 一并删除。解压前先删掉旧的 `oht/command-line-tools/`，避免与上次不完整解压的内容合并。
 - **不要做"部分解压"优化**。实测：只抽 `llvm/lib/clang/**` 会因缺 `llvm/lib/aarch64-linux-ohos/libunwind.a` 而在 `try_compile` 阶段报 `unable to find library -lunwind`。要么整包解压，要么严格包含 `llvm/lib/<triple>-linux-ohos/`。
 - 解压后做一次 `clang --version` / `cmake --version` / `ninja --version` 的快速探活（三个都是秒级），把版本写进日志，便于排查"用了哪个 SDK"。
 

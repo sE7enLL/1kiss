@@ -1519,7 +1519,7 @@ $Script:ohos_arch_triples = @{ arm64 = 'aarch64'; armv7 = 'arm'; x64 = 'x86_64' 
 # roots, no directory scan: the cache below is unpacked to the same shape.
 #   <root>                                 native dir itself
 #   <root>/native                          <root>/<host>/native
-#   <root>/<host>/native                   ohos-sdk bundle root
+#   <root>/<host>/native                   oht/command-line-tools bundle root
 #   <root>/default/openharmony/native      DevEco Studio `sdk` dir
 #   <root>/sdk/default/openharmony/native  Command Line Tools root, and our cache
 function find_ohos_native([string]$root) {
@@ -1562,7 +1562,9 @@ function setup_ohos_sdk() {
         $1k.println("env:$env_name=$env_root has no OHOS native SDK, ignored")
     }
 
-    $sdk_root = Join-Path $install_prefix 'ohos-sdk'
+    # ZIP 解压到 oht/，保留包自带的 command-line-tools/ 层
+    $oht_root = Join-Path $install_prefix 'oht'
+    $sdk_root = Join-Path $oht_root 'command-line-tools'
 
     # 2. already unpacked in the local cache
     if (!$native) {
@@ -1596,24 +1598,18 @@ function setup_ohos_sdk() {
 "@
         }
 
-        $1k.rmdirs($sdk_root) # never merge into a previous incomplete extraction
-        fetch_pkg $entry.Value.url -out $entry.Value.file -prefix $sdk_root -size $entry.Value.size -sha256 $entry.Value.sha256
+        $1k.rmdirs($sdk_root) # never merge into a previous incomplete SDK bundle extraction
+        fetch_pkg $entry.Value.url -out $entry.Value.file -prefix $oht_root -size $entry.Value.size -sha256 $entry.Value.sha256
 
-        # the package keeps everything under command-line-tools/: lift it so the
-        # cache layout is ohos-sdk/sdk/default/openharmony/native, like cmake/ninja
-        $clt = Join-Path $sdk_root 'command-line-tools'
-        if ($1k.isdir($clt)) {
-            Get-ChildItem -Path $clt -Force | Move-Item -Destination $sdk_root -Force
-            $1k.rmdirs($clt)
-        }
+        # keep the package's own command-line-tools/ layer
         # the mac package also ships a __MACOSX/ sibling
-        $1k.rmdirs((Join-Path $sdk_root '__MACOSX'))
+        $1k.rmdirs((Join-Path $oht_root '__MACOSX'))
 
         $native = find_ohos_native $sdk_root
         if (!$native) {
             throw @"
 1kiss: OHOS SDK 解压后未找到 native 工具链目录
-  解压到: $sdk_root
+  解压到: $oht_root
   处理: 删除该目录后重试；若仍失败，说明包结构与 1k/ohos-sdk.json 登记的不一致
 "@
         }

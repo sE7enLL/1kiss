@@ -232,12 +232,13 @@ jobs:
 
       # The fully unpacked SDK is ~7.5 GiB (75% of the 10 GB/repo cache limit),
       # but setup_ohos_sdk() only needs the native subtree (~2.7 GiB) and finds
-      # it at this path through the ohos-sdk cache root. Version is in the key:
-      # bumping 1k/ohos-sdk.json must bump this key too.
+      # it under the oht/command-line-tools cache root. Version is in the key:
+      # bumping 1k/ohos-sdk.json must bump this key too. A path-only change does
+      # not need a new key: cache version already hashes the path list.
       - name: Restore OHOS SDK
         uses: actions/cache@v4
         with:
-          path: ~/.1kiss/ohos-sdk/sdk/default/openharmony/native
+          path: ~/.1kiss/oht/command-line-tools/sdk/default/openharmony/native
           key: ohos-sdk-native-26.0.0.865-linux-x64
 
       - name: Build
